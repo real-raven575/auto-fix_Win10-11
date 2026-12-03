@@ -180,7 +180,7 @@ Describe 'Windows tweaks menu' {
     It 'opens from the main menu with K in Technician mode' {
         $opened = [System.Collections.ArrayList]::new()
         $tweaks = { param($S) $null = $opened.Add($S.Mode) }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'tech-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -TweaksAction $tweaks `
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath (Join-Path $TestDrive 'tech-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -TweaksAction $tweaks `
             -ReadKey (New-KeyReader 't', 'y', 'k', 'q', 'y') 6>$null
         @($opened) | Should -Be @('Technician')
     }
@@ -188,7 +188,7 @@ Describe 'Windows tweaks menu' {
     It 'is not in the Standard main menu' {
         $opened = [System.Collections.ArrayList]::new()
         $tweaks = { param($S) $null = $opened.Add($S.Mode) }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'std-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -TweaksAction $tweaks `
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath (Join-Path $TestDrive 'std-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -TweaksAction $tweaks `
             -ReadKey (New-KeyReader 'Enter', 'k', 'q', 'y') 6>$null
         $opened.Count | Should -Be 0
     }
@@ -197,7 +197,7 @@ Describe 'Windows tweaks menu' {
         $opened = [System.Collections.ArrayList]::new()
         $office = { param($S) $null = $S; $null = $opened.Add('office') }.GetNewClosure()
         $tweaks = { param($S) $null = $S; $null = $opened.Add('tweaks') }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'num-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -OfficeAction $office -TweaksAction $tweaks `
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath (Join-Path $TestDrive 'num-settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -OfficeAction $office -TweaksAction $tweaks `
             -ReadKey (New-KeyReader 't', 'y', '5', 'q', 'y') 6>$null
         @($opened) | Should -Be @('office')
     }

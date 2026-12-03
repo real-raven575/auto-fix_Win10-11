@@ -314,7 +314,7 @@ Describe 'Reports menu' {
         Mock -ModuleName AutoFixer Invoke-AfResultsViewer { }
         $path = Join-Path $TestDrive 'settings.json'
         Remove-Item $path -ErrorAction SilentlyContinue
-        $null = Invoke-AfMainMenu -SettingsPath $path -OutputRoot $script:Runs -ScanAction { } -OpenAction $script:Open `
+        $null = Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $path -OutputRoot $script:Runs -ScanAction { } -OpenAction $script:Open `
             -ReadKey (New-KeyReader 'Enter', '1', 'v', '7', 'v', 'b', '1', 'Enter', 'q', 'y') 6>&1
         Should -Invoke -ModuleName AutoFixer Invoke-AfResultsViewer -Times 2 -Exactly
     }
