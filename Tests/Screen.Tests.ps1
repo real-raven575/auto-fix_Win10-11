@@ -327,3 +327,49 @@ Describe 'Menus in the Branded look' {
         InModuleScope AutoFixer { $script:AfUi | Should -BeNullOrEmpty }
     }
 }
+
+Describe 'Get-AfWindowSizePlan' {
+    It 'shrinks a big window to 80x26 and keeps a tall buffer for scroll-back' {
+        $p = InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 120 -Height 30 -BufferWidth 120 -BufferHeight 9001 -MaxWidth 200 -MaxHeight 60 }
+        $p.Width | Should -Be 80
+        $p.Height | Should -Be 26
+        $p.BufferWidth | Should -Be 80
+        $p.BufferHeight | Should -Be 9001
+    }
+
+    It 'grows a small window and gives a short buffer at least 3000 rows' {
+        $p = InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 60 -Height 20 -BufferWidth 60 -BufferHeight 20 -MaxWidth 200 -MaxHeight 60 }
+        $p.Width | Should -Be 80
+        $p.Height | Should -Be 26
+        $p.BufferHeight | Should -Be 3000
+    }
+
+    It 'never asks for less than 80x25' {
+        InModuleScope AutoFixer {
+            foreach ($case in @(@(300, 100), @(80, 25), @(80, 26), @(100, 25), @(79, 60), @(200, 24))) {
+                $p = Get-AfWindowSizePlan -Width 50 -Height 10 -BufferWidth 50 -BufferHeight 10 -MaxWidth $case[0] -MaxHeight $case[1]
+                if ($p) {
+                    $p.Width | Should -BeGreaterOrEqual 80
+                    $p.Height | Should -BeGreaterOrEqual 25
+                    $p.BufferWidth | Should -BeGreaterOrEqual $p.Width
+                    $p.BufferHeight | Should -BeGreaterOrEqual $p.Height
+                }
+            }
+        }
+    }
+
+    It 'leaves the window alone when the screen cannot show 80x25' {
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 70 -Height 20 -BufferWidth 70 -BufferHeight 300 -MaxWidth 79 -MaxHeight 40 } | Should -BeNullOrEmpty
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 70 -Height 20 -BufferWidth 70 -BufferHeight 300 -MaxWidth 120 -MaxHeight 24 } | Should -BeNullOrEmpty
+    }
+
+    It 'changes nothing when the window is already right' {
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 80 -Height 26 -BufferWidth 80 -BufferHeight 3000 -MaxWidth 200 -MaxHeight 60 } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Set-AfConsoleSize' {
+    It 'never throws, even with no real console (Windows Terminal, CI, redirected output)' {
+        { Set-AfConsoleSize -WhatIf } | Should -Not -Throw
+    }
+}

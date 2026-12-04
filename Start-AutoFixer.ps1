@@ -134,6 +134,8 @@ if ($NoMenu -or -not $interactive) {
 if ($ShowSensitive -or $SaveSensitive) {
     Write-Host '  -ShowSensitive and -SaveSensitive only apply with -NoMenu. In the menu, use Settings.' -ForegroundColor Yellow
 }
+# Fit the window to the 80x25 menu (classic console only; Windows Terminal keeps its own size).
+Set-AfConsoleSize
 Invoke-AfMainMenu -SettingsPath $SettingsPath -OutputRoot $OutputRoot -Plain:$Plain -ScanAction {
     param([bool] $ShowOnScreen, [bool] $SaveUnredacted)
     Invoke-Scan -ShowOnScreen $ShowOnScreen -SaveUnredacted $SaveUnredacted -ScanDays $Days -ReportRoot $OutputRoot -OpenReport $Open.IsPresent
