@@ -250,22 +250,25 @@ function Read-AfKey {
     }
 }
 
-function Get-AfRedactionLabel {
+function Get-AfSensitiveSwitch {
     <#
     .SYNOPSIS
-        One wording for where sensitive data is hidden, from both privacy switches:
-        Show sensitive data on screen, and Save reports without redaction.
-        Banner is the console strip value, Status the window's bottom bar text.
+        The two privacy switches, named the same way everywhere they show (Settings,
+        the console strip, the window's bottom bar, the scan header): OFF is the safe
+        state and shows green; ON shows or saves real names and shows red.
     #>
     [CmdletBinding()]
     param([bool] $ShowSensitive, [bool] $SaveSensitive)
 
-    $banner = 'ON'
-    $status = 'redacted'
-    if ($ShowSensitive -and $SaveSensitive) { $banner = 'OFF'; $status = 'shown on screen; reports NOT redacted' }
-    elseif ($ShowSensitive) { $banner = 'screen OFF'; $status = 'shown on screen; reports redacted' }
-    elseif ($SaveSensitive) { $banner = 'reports OFF'; $status = 'redacted on screen; reports NOT redacted' }
-    [pscustomobject]@{ Banner = $banner; Status = $status; AllRedacted = -not ($ShowSensitive -or $SaveSensitive) }
+    foreach ($s in @(
+            @{ Name = 'Show sensitive data on screen'; Short = 'Show sensitive'; On = $ShowSensitive }
+            @{ Name = 'Save sensitive data in reports'; Short = 'Save sensitive'; On = $SaveSensitive })) {
+        [pscustomobject]@{
+            Name = $s.Name; Short = $s.Short; On = $s.On
+            Value = @('OFF', 'ON')[[int]$s.On]
+            Color = @('Green', 'Red')[[int]$s.On]
+        }
+    }
 }
 
 function Confirm-AfSaveSensitive {
@@ -279,7 +282,7 @@ function Confirm-AfSaveSensitive {
     param([scriptblock] $ReadKey = { Read-AfKey })
 
     Write-Host ''
-    Write-Host '  WARNING: you are about to SAVE reports WITHOUT redaction.' -ForegroundColor Red
+    Write-Host '  WARNING: "Save sensitive data in reports" is ON. This report will hold real data.' -ForegroundColor Red
     Write-Host '  User names, PC names, serial numbers, IP and MAC addresses, emails and file' -ForegroundColor Red
     Write-Host '  paths will be readable by anyone who gets the report files.' -ForegroundColor Red
     return ((Read-AfYesNo -Prompt 'Are you sure?' -ReadKey $ReadKey) -eq $true)

@@ -177,21 +177,17 @@ Describe 'Confirm-AfSaveSensitive' {
     }
 }
 
-Describe 'Get-AfRedactionLabel' {
-    It 'names both switches, so a label never says redacted while reports are saved unredacted' {
+Describe 'Get-AfSensitiveSwitch' {
+    It 'names the two switches the same way everywhere: OFF green, ON red' {
         InModuleScope AutoFixer {
-            $cases = @(
-                @{ Show = $false; Save = $false; Banner = 'ON'; Status = 'redacted'; All = $true }
-                @{ Show = $true; Save = $false; Banner = 'screen OFF'; Status = 'shown on screen; reports redacted'; All = $false }
-                @{ Show = $false; Save = $true; Banner = 'reports OFF'; Status = 'redacted on screen; reports NOT redacted'; All = $false }
-                @{ Show = $true; Save = $true; Banner = 'OFF'; Status = 'shown on screen; reports NOT redacted'; All = $false }
-            )
-            foreach ($c in $cases) {
-                $label = Get-AfRedactionLabel -ShowSensitive $c.Show -SaveSensitive $c.Save
-                $label.Banner | Should -Be $c.Banner
-                $label.Status | Should -Be $c.Status
-                $label.AllRedacted | Should -Be $c.All
-            }
+            $off = @(Get-AfSensitiveSwitch -ShowSensitive $false -SaveSensitive $false)
+            $off.Name | Should -Be @('Show sensitive data on screen', 'Save sensitive data in reports')
+            $off.Short | Should -Be @('Show sensitive', 'Save sensitive')
+            $off.Value | Should -Be @('OFF', 'OFF')
+            $off.Color | Should -Be @('Green', 'Green')
+            $mixed = @(Get-AfSensitiveSwitch -ShowSensitive $false -SaveSensitive $true)
+            $mixed.Value | Should -Be @('OFF', 'ON')
+            $mixed.Color | Should -Be @('Green', 'Red')
         }
     }
 }

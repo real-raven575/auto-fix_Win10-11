@@ -321,18 +321,19 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
 
                 $state.Note = 'Opened the logs folder. Older runs are one folder up, in Runs.'
                 Update-AfGuiChrome -Ui $ui -State $state
-                $ui.StatusHost.Children.Count | Should -Be 6
+                $ui.StatusHost.Children.Count | Should -Be 7
                 $about = [pscustomobject]@{ id = 'about'; label = '&About and credits'; icon = 'E946'; group = 'app'; tags = @(); action = 'about'; description = '' }
                 Invoke-AfGuiItem -Ui $ui -State $state -Item $about
                 $state.Page | Should -Be 'PageAbout'
                 # The note belonged to the earlier click, so the next page clears it.
                 $state.Note | Should -BeNullOrEmpty
-                $ui.StatusHost.Children.Count | Should -Be 5
+                $ui.StatusHost.Children.Count | Should -Be 6
                 # The bottom bar follows both privacy switches.
                 $state.Settings.SaveSensitive = $true
                 Update-AfGuiChrome -Ui $ui -State $state
                 $names = @($ui.StatusHost.Children | ForEach-Object { [System.Windows.Automation.AutomationProperties]::GetName($_) })
-                $names | Should -Contain 'Sensitive data: redacted on screen; reports NOT redacted'
+                $names | Should -Contain 'Show sensitive data on screen: OFF'
+                $names | Should -Contain 'Save sensitive data in reports: ON'
                 $state.Settings.SaveSensitive = $false
                 Update-AfGuiChrome -Ui $ui -State $state
 

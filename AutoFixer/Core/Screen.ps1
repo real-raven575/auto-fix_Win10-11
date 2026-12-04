@@ -338,7 +338,7 @@ function Add-AfBannerArea {
     <#
     .SYNOPSIS
         Rows 1-4: the banner with the mode badge, then the strip with administrator
-        rights, the Online switch and redaction. Branded adds the icon on the left.
+        rights, the Online switch and the two sensitive-data switches. Branded adds the icon on the left.
     #>
     [CmdletBinding()]
     param(
@@ -379,19 +379,16 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
-    $redaction = Get-AfRedactionLabel -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted)
-    $parts = @(
-        @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = $redaction.Banner; Warn = -not $redaction.AllRedacted }
-    )
+    $parts = @(@{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Color = @('White', 'Yellow')[[int]$Online] })
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted))) {
+        $parts += @{ Name = ('{0}: ' -f $switch.Short); Value = $switch.Value; Color = $switch.Color }
+    }
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
         $col += 3
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Name -Fg 'Gray'
         $col += $part.Name.Length
-        $color = 'White'
-        if ($part.Warn) { $color = 'Yellow' }
-        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $color
+        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $part.Color
         $col += $part.Value.Length
     }
 }
@@ -666,6 +663,13 @@ function New-AfMenuScreen {
         else {
             Set-AfText -Screen $screen -Row $row -Col $col -Text $label -Fg $color
             $length = $label.Length
+        }
+        if ($null -ne $Items[$i].Switch) {
+            # An on/off switch: OFF in green (safe), ON in red.
+            $value = @('OFF', 'ON')[[int][bool]$Items[$i].Switch]
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length) -Text ': ' -Fg $color
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length + 2) -Text $value -Fg (@('Green', 'Red')[[int][bool]$Items[$i].Switch])
+            $length += 2 + $value.Length
         }
         if ($Items[$i].Tags) { Set-AfText -Screen $screen -Row $row -Col ($col + $length + 3) -Text $Items[$i].Tags -Fg 'DarkGray' }
         $row++

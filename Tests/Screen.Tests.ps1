@@ -170,13 +170,20 @@ Describe 'The screen grid' {
             & $row 2 | Should -Match 'TECHNICIAN'
             & $row 4 | Should -Match 'NOT ADMIN'
             & $row 4 | Should -Match 'Online: ON'
-            & $row 4 | Should -Match 'Redaction: ON'
-            # Saving reports without redaction shows in the strip too, not only on-screen data.
+            & $row 4 | Should -Match 'Show sensitive: OFF'
+            & $row 4 | Should -Match 'Save sensitive: OFF'
+            # OFF is the safe state and shows green.
+            $at = (& $row 4).IndexOf('Save sensitive: OFF') + 'Save sensitive: '.Length
+            $screen.Fg[4][$at] | Should -Be 'Green'
+            # Saving sensitive data in reports shows in the strip too, in red.
             $settings.SaveSensitive = $true
             $script:AfUi = @{ IsAdmin = $false; Settings = $settings }
             $saving = New-AfMenuScreen -Display $d -Title 'Main menu' -Items $Items -Index 1 -Kind 'Main' -Mode 'Technician' -EscapeLabel 'Quit'
             $script:AfUi = $null
-            (-join $saving.Ch[4]) | Should -Match 'Redaction: reports OFF'
+            $strip = -join $saving.Ch[4]
+            $strip | Should -Match 'Show sensitive: OFF'
+            $strip | Should -Match 'Save sensitive: ON'
+            $saving.Fg[4][$strip.IndexOf('Save sensitive: ON') + 'Save sensitive: '.Length] | Should -Be 'Red'
             & $row 6 | Should -Match 'MAIN MENU'
             & $row 6 | Should -Match 'WHAT THIS DOES'
             & $row 8 | Should -Match ('{0}  2  \(R\)epair Windows files   \[ADMIN\] \[CHG\]' -f [regex]::Escape([string]$script:AfGlyph.Pointer))

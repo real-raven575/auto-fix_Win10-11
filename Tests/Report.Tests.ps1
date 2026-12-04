@@ -57,7 +57,7 @@ Describe 'Export-AutoFixerReport' {
         $raw | Should -Match 'ALICE-PC'
         ($raw | ConvertFrom-Json).redacted | Should -BeFalse
         $html = Get-Content $saved.Html -Raw
-        $html | Should -Match '<div class="alert">NOT redacted - handle this file with care'
+        $html | Should -Match '<div class="alert">Sensitive data SHOWN - handle this file with care'
     }
 
     It 'follows the Windows light or dark theme, with zebra rows and the key words marked' {

@@ -34,7 +34,7 @@ Describe 'Reading a saved scan' {
             $lines[0] | Should -Be '1 problem(s) found in the last 14 days.'
             $lines[1] | Should -BeExactly 'CRITICAL 0  HIGH 1  MEDIUM 0  LOW 0  INFO 0'
             $lines[2] | Should -Match 'Stability 6.5 / 10, 3 log entries checked'
-            $lines[-1] | Should -Be 'Sensitive data: redacted'
+            $lines[-1] | Should -Be 'Sensitive data: hidden'
             foreach ($line in $lines) { $line.Length | Should -BeLessOrEqual 46 -Because $line }
         }
     }
@@ -49,7 +49,7 @@ Describe 'Reading a saved scan' {
 
             $open = (Export-AutoFixerReport -Result $Result -OutputRoot $Root -IncludeSensitive).Json
             $lines = @(Get-AfReportSummaryLines -Model (Read-AfReportModel -Path $open))
-            $lines[-1] | Should -Be 'NOT redacted - handle with care'
+            $lines[-1] | Should -Be 'Sensitive data: SHOWN - handle with care'
         }
     }
 

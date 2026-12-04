@@ -118,9 +118,15 @@ function Select-AfMenuItem {
                 if ($at -ge 0 -and $at -lt $label.Length - 1) {
                     Write-Host $label.Substring(0, $at) -ForegroundColor $color -NoNewline
                     Write-Host ('({0})' -f $label[$at + 1]) -ForegroundColor Yellow -NoNewline
-                    Write-Host $label.Substring($at + 2) -ForegroundColor $color
+                    Write-Host $label.Substring($at + 2) -ForegroundColor $color -NoNewline
                 }
-                else { Write-Host $label -ForegroundColor $color }
+                else { Write-Host $label -ForegroundColor $color -NoNewline }
+                if ($null -ne $Items[$i].Switch) {
+                    Write-Host ': ' -ForegroundColor $color -NoNewline
+                    $on = [int][bool]$Items[$i].Switch
+                    Write-Host (@('OFF', 'ON')[$on]) -ForegroundColor (@('Green', 'Red')[$on]) -NoNewline
+                }
+                Write-Host ''
             }
             $legend = Get-AfTagLegend -Items $Items
             if ($legend) { Write-Host ('  {0}' -f $legend) -ForegroundColor DarkGray }
@@ -258,8 +264,8 @@ function Invoke-AfSettingsMenu {
     $onOff = @{ $true = 'On'; $false = 'Off' }
     $itemInfo = @{
         M = @('Standard explains each step and asks before any change.', '', 'Technician runs repairs such as SFC and DISM with one key.')
-        S = @('Shows real names, serial numbers and addresses on screen.', '', 'Saved reports stay redacted.')
-        V = @('Saves real values in report files.', '', 'Asks Y/N first, and again before every scan.')
+        S = @('ON shows real names, serial numbers and addresses on screen.', '', 'Reports follow the next switch.')
+        V = @('ON saves real names, serial numbers and addresses in report files.', '', 'Asks Y/N first, and again before every scan.')
         G = @('Lets a step go online when it needs to, and says where first.', '', 'Only Windows Update, for DISM RestoreHealth.')
         Y = @('Branded shows the Auto-Fixer art.', '', 'Plain shows the same screens without it.', '', 'Start with -Plain to use Plain for one run.')
         B = @('Back to the main menu.')
@@ -269,8 +275,8 @@ function Invoke-AfSettingsMenu {
     while ($true) {
         $items = @(
             @{ Key = 'M'; Label = ('&Mode: {0}' -f $Settings.Mode) }
-            @{ Key = 'S'; Label = ('&Show sensitive data on screen: {0}' -f $onOff[[bool]$Settings.ShowSensitive]) }
-            @{ Key = 'V'; Label = ('Sa&ve reports without redaction: {0}' -f $onOff[[bool]$Settings.SaveSensitive]) }
+            @{ Key = 'S'; Label = '&Show sensitive data on screen'; Switch = [bool]$Settings.ShowSensitive }
+            @{ Key = 'V'; Label = 'Sa&ve sensitive data in reports'; Switch = [bool]$Settings.SaveSensitive }
             @{ Key = 'G'; Label = ('&Go online when a step needs it: {0}' -f $onOff[[bool]$Settings.Online]) }
             @{ Key = 'Y'; Label = ('Screen st&yle: {0}' -f $Settings.Style) }
             @{ Key = 'B'; Label = '&Back' }
@@ -292,7 +298,7 @@ function Invoke-AfSettingsMenu {
             'V' {
                 if ($Settings.SaveSensitive) { $Settings.SaveSensitive = $false }
                 elseif (Confirm-AfSaveSensitive -ReadKey $ReadKey) { $Settings.SaveSensitive = $true }
-                else { $notice = 'Saved reports stay redacted.' }
+                else { $notice = 'Save sensitive data in reports stays OFF.' }
             }
             'G' {
                 if ($Settings.Online) { $Settings.Online = $false }
@@ -571,16 +577,16 @@ function Invoke-AfMainMenu {
                     $save = $false
                     if ($settings.SaveSensitive) {
                         $save = Confirm-AfSaveSensitive -ReadKey $ReadKey
-                        if (-not $save) { Write-Host '  Keeping redaction on for this report.' -ForegroundColor Yellow }
+                        if (-not $save) { Write-Host '  This report hides sensitive data.' -ForegroundColor Yellow }
                         elseif ($settings.Mode -eq 'Technician') {
                             # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
-                            Write-Host '  Saving without redaction. The setting stays on until you turn it off in Settings.' -ForegroundColor Yellow
+                            Write-Host '  This report saves sensitive data. "Save sensitive data in reports" stays ON until you turn it OFF in Settings.' -ForegroundColor Yellow
                         }
                         else {
                             # Standard: one report only. The setting turns itself off, so it never stays on by accident.
                             $settings.SaveSensitive = $false
                             Save-AfSettings -Settings $settings -Path $SettingsPath
-                            Write-Host '  This report only. "Save reports without redaction" is now off again.' -ForegroundColor Yellow
+                            Write-Host '  This report only. "Save sensitive data in reports" is now OFF again.' -ForegroundColor Yellow
                         }
                     }
                     # A failed scan reports the error and returns to the menu.
