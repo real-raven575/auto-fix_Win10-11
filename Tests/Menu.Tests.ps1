@@ -248,7 +248,7 @@ Describe 'Invoke-AfMainMenu' {
     }
 
     It 'offers Online when Technician is turned on in Settings, and not when Online is already on' {
-        # First launch Standard; Settings (8) > Mode (1) > Y > Y to Online.
+        # First launch Standard; Settings (9) > Mode (1) > Y > Y to Online.
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
             -ReadKey (New-KeyReader 'Enter', '9', '1', 'y', 'y', 'b', 'q', 'y') 6>$null
         $s = Read-AfSettings -Path $script:Path
@@ -260,10 +260,10 @@ Describe 'Invoke-AfMainMenu' {
         $s = Read-AfSettings -Path $script:Path
         $s.Mode | Should -Be 'Technician'
         $s.Online | Should -BeTrue
-        # Standard (1) and Online off (4) with no prompts; then N on the Technician warning
+        # Standard (1) and Online off (3) with no prompts; then N on the Technician warning
         # asks nothing more and changes nothing.
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader '9', '1', '4', '1', 'n', 'b', 'q', 'y') 6>$null
+            -ReadKey (New-KeyReader '9', '1', '3', '1', 'n', 'b', 'q', 'y') 6>$null
         $s = Read-AfSettings -Path $script:Path
         $s.Mode | Should -Be 'Standard'
         $s.Online | Should -BeFalse

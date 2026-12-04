@@ -10,7 +10,7 @@ BeforeAll {
             param($Command, $Params)
             $script:Seen = [System.Collections.ArrayList]::new()
             Mock Select-AfMenuItem {
-                $null = $script:Seen.Add([pscustomobject]@{ Title = $Title; Items = @($Items); Info = @($Info); HasPanel = [bool]$ItemInfo })
+                $null = $script:Seen.Add([pscustomobject]@{ Title = $Title; Items = @($Items); Info = @($Info | Where-Object { $_ }); HasPanel = [bool]$ItemInfo })
                 switch ($Title) { 'Mode' { 'S' } 'Main menu' { 'Q' } default { 'B' } }
             }
             $null = & $Command @Params 6>$null
