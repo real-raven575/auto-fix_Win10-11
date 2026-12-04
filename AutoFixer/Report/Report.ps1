@@ -229,7 +229,8 @@ details.msg[open] summary .preview { display:none; } details.msg[open] summary .
 /* Paper: white page, colours kept on badges and bars, evidence folded open. */
 @media print { :root { --bg:#fff; --fg:#000; --card:#fff; --muted:#444; --line:#bbb; --zebra:transparent; }
   * { -webkit-print-color-adjust:exact; print-color-adjust:exact; } main { max-width:none; padding:0; }
-  .card { break-inside:avoid; } details > *:not(summary) { display:block; } }
+  .card { break-inside:avoid; } details > *:not(summary) { display:block; }
+  details::details-content { content-visibility:visible; display:block; } }
 </style></head><body class="$look"><main>
 <header class="hero">$mark<div>$word<h1>Auto-Fixer report</h1>
 <span class="muted">Scan of the last $(& $e $Model.days) days &middot; run $(& $e $Model.runId)</span></div></header>

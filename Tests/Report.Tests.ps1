@@ -114,6 +114,14 @@ Describe 'Report look (Branded or Plain)' {
         $html | Should -Match '<img class="wordmark" src="data:image/png;base64,'
     }
 
+    It 'prints with the evidence unfolded (no script needed)' {
+        foreach ($look in 'Branded', 'Plain') {
+            $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive "print-$look") -Style $look).Html -Raw
+            $html | Should -Match '@media print'
+            $html | Should -Match 'details::details-content \{ content-visibility:visible; display:block; \}'
+        }
+    }
+
     It 'stays one offline file: no outside links for pictures, styles or scripts' {
         foreach ($look in 'Branded', 'Plain') {
             $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive "offline-$look") -Style $look).Html -Raw
