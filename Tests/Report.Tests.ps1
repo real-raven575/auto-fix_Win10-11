@@ -48,7 +48,7 @@ Describe 'Export-AutoFixerReport' {
         $raw | Should -Not -Match 'alice'
         $raw | Should -Not -Match 'ALICE-PC'
         ($raw | ConvertFrom-Json).redacted | Should -BeTrue
-        Get-Content $saved.Html -Raw | Should -Match 'sensitive data: <strong class="bad">redacted</strong>'
+        Get-Content $saved.Html -Raw | Should -Match 'sensitive data: <strong class="ok">hidden</strong>'
     }
 
     It 'keeps real values only with -IncludeSensitive and says so in the report' {
