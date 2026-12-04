@@ -349,7 +349,7 @@ function Update-AfGuiChrome {
 
     $Ui.StatusHost.Children.Clear()
     $add = {
-        param($glyph, $text)
+        param($glyph, $text, $value, $valueBrush)
         $p = New-Object System.Windows.Controls.StackPanel
         $p.Orientation = 'Horizontal'
         $p.Margin = '0,0,24,0'
@@ -357,6 +357,10 @@ function Update-AfGuiChrome {
         $g.Margin = '0,0,6,0'
         [void]$p.Children.Add($g)
         [void]$p.Children.Add((New-AfGuiText -Text $text -Brush 'MutedBrush' -Size 12))
+        if ($value) {
+            [void]$p.Children.Add((New-AfGuiText -Text (' ' + $value) -Brush $valueBrush -Size 12 -SemiBold))
+            $text = '{0} {1}' -f $text, $value
+        }
         [System.Windows.Automation.AutomationProperties]::SetName($p, $text)
         [void]$Ui.StatusHost.Children.Add($p)
     }
@@ -370,9 +374,10 @@ function Update-AfGuiChrome {
     $net = 'Off'
     if ($s -and $s.Online) { $net = 'On only when a step needs it (asks first)' }
     & $add 'E774' ('Internet: {0}' -f $net)
-    $red = 'redacted'
-    if ($show) { $red = 'shown on screen' }
-    & $add 'E72E' ('Sensitive data: {0}' -f $red)
+    # Same names and colours as Settings: OFF green (safe), ON red.
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive $show -SaveSensitive ($s -and $s.SaveSensitive))) {
+        & $add 'E72E' ('{0}:' -f $switch.Name) $switch.Value (@{ $true = 'Tag_FAIL_Fg'; $false = 'Tag_OK_Fg' }[$switch.On])
+    }
     $bg = 'none'
     if ($State.Scan) { $bg = 'scan' }
     if ($State.Task) { $bg = [string]$State.Task.Plan.Title }
@@ -766,7 +771,18 @@ function Start-AfGuiScan {
     $saveUnredacted = $false
     if ($s.SaveSensitive) {
         $saveUnredacted = Show-AfGuiQuestion -Window $Window -Text (Get-AfGuiText 'SaveSensitive')
-        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'Keeping redaction on for saved reports.' }
+        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'This report hides sensitive data.' }
+        elseif ($s.Mode -eq 'Technician') {
+            # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report saves sensitive data. "Save sensitive data in reports" stays ON until you turn it OFF in Settings.'
+        }
+        else {
+            # Standard: one report only. The setting turns itself off, so it never stays on by accident.
+            $s.SaveSensitive = $false
+            Save-AfGuiSettings -Ui $Ui -State $State -Window $Window
+            Sync-AfGuiSettingsPage -Ui $Ui -State $State
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report only saves sensitive data. "Save sensitive data in reports" is now OFF again.'
+        }
     }
 
     $sync = [hashtable]::Synchronized(@{ Events = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Done = $false; Saving = $false; Error = $null; Html = $null; Findings = $null; Failed = 0 })
