@@ -171,7 +171,7 @@ Describe 'Printer helpers' {
     }
 
     It 'links the scan finding FIX-SPOOLER to Printers in the report' {
-        InModuleScope AutoFixer { Get-AfFixText -Fixes @('FIX-SPOOLER') } | Should -Be 'FIX-SPOOLER (main menu 6, Printers: R)'
+        InModuleScope AutoFixer { Get-AfFixText -Fixes @('FIX-SPOOLER') } | Should -Be 'FIX-SPOOLER (main menu 7, Printers: R)'
     }
 }
 
@@ -618,11 +618,11 @@ Describe 'Printers menu' {
         $out | Should -Match 'Press any key to return to Add or remove printers\.'
     }
 
-    It 'opens from the main menu with I and with 6' {
+    It 'opens from the main menu with I and with 7' {
         $seen = [System.Collections.ArrayList]::new()
         $printers = { param($Settings) [void]$seen.Add($Settings.Mode) }.GetNewClosure()
         Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } `
-            -PrinterAction $printers -ReadKey (New-KeyReader 'Enter', 'i', '6', 'q', 'y') 6>$null
+            -PrinterAction $printers -ReadKey (New-KeyReader 'Enter', 'i', '7', 'q', 'y') 6>$null
         $seen | Should -Be @('Standard', 'Standard')
     }
 }

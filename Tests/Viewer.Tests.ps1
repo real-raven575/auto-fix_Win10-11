@@ -205,7 +205,7 @@ Describe 'Finding lines' {
 
     It 'names where a fix is in the menu, the same way report.html does' {
         InModuleScope AutoFixer {
-            Get-AfFixText -Fixes @('FIX-SFC') | Should -Be 'FIX-SFC (main menu 2, Repair system files: S)'
+            Get-AfFixText -Fixes @('FIX-SFC') | Should -Be 'FIX-SFC (main menu 3, Repair system files: S)'
             Get-AfFixText -Fixes @() | Should -Be 'Advice only'
             Get-AfFixText -Fixes @($null) | Should -Be 'Advice only'
         }
@@ -310,12 +310,12 @@ Describe 'Reports menu' {
         $out | Should -Match 'Scan results 20261020-120000'
     }
 
-    It 'opens from the main menu Reports item (7), and the viewer opens with V after a scan' {
+    It 'opens from the main menu Reports item (2), and the viewer opens with V after a scan' {
         Mock -ModuleName AutoFixer Invoke-AfResultsViewer { }
         $path = Join-Path $TestDrive 'settings.json'
         Remove-Item $path -ErrorAction SilentlyContinue
         $null = Invoke-AfMainMenu -SettingsPath $path -OutputRoot $script:Runs -ScanAction { } -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '1', 'v', '7', 'v', 'b', '1', 'Enter', 'q', 'y') 6>&1
+            -ReadKey (New-KeyReader 'Enter', '1', 'v', '2', 'v', 'b', '1', 'Enter', 'q', 'y') 6>&1
         Should -Invoke -ModuleName AutoFixer Invoke-AfResultsViewer -Times 2 -Exactly
     }
 }
