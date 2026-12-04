@@ -92,6 +92,11 @@ function ConvertFrom-AfCbsLog {
     $status = '(?i)corruption:\s*0\s*$|numCorruptions = 0|flag is clear|is clear\s*$|was fixed|StoreCorruptionRepair transaction|Seconds between|Count of times corruption detected|Failed to clear CorruptionDetectedDuringAcr|Processing complete, session\(Corruption Repairing\)'
     $store = '(?i)CSI\b.*corruption|meta ?data corruption|payload corruption|manifest corruption'
     $storeClean = '(?i)All CSI corruption was fixed|numCorruptions = 0|Total Detected Corruption:\s*0\s*$'
+    # DISM CheckHealth / ScanHealth / RestoreHealth name their own session with the word
+    # (session(Corruption Detecting), "store corruption detect or repair", "Corruption
+    # Detect/Repair"). Those routine lines are skipped unless they also carry a real error.
+    $sessionName = '(?i)session\(Corruption (?:Detecting|Repairing)\)|store corruption detect or repair|Corruption Detect/Repair\)'
+    $realError = '(?i)Cannot repair|cannot be repaired|0x800f0[0-9a-f]{3}|HRESULT = 0x8'
 
     $found = New-Object System.Collections.Generic.List[object]
     $lastClean = -1
@@ -100,6 +105,7 @@ function ConvertFrom-AfCbsLog {
         if ($line.Length -lt 20) { continue }
         if ($line -match $storeClean) { $lastClean = $i }
         if ($line -notmatch $pattern -or $line -match $status) { continue }
+        if ($line -match $sessionName -and $line -notmatch $realError) { continue }
         $time = [datetime]::MinValue
         $ok = [datetime]::TryParseExact($line.Substring(0, 19), 'yyyy-MM-dd HH:mm:ss',
             [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$time)
