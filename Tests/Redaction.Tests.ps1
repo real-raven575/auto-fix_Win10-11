@@ -104,6 +104,17 @@ Describe 'Built-in words and shared paths' {
         Protect-AfText -Redactor $r -Text 'Printer added: \\printsrv\Front Desk' | Should -Not -Match 'printsrv|Front|Desk'
     }
 
+    It 'hides a typed \\server\share only as a path, never its parts as plain words' {
+        $r = New-AfRedactor -Names @('ALICE-PC') -Serials @()
+        InModuleScope AutoFixer -Parameters @{ R = $r } { param($R) Add-AfRedactionName -Redactor $R -Names @('\\server\printer', '\\srv\HP') }
+        $out = Protect-AfText -Redactor $r -Text 'Windows could not add the printer: the print server \\server\printer cannot be reached. Log: AF-ABC123-20261204-190716Z-printer.log'
+        $out | Should -Not -Match ([regex]::Escape('\\server\printer'))
+        $out | Should -Match 'could not add the printer: the print server <NAME-\d+> cannot'
+        $out | Should -Match '-printer\.log$'
+        $hp = Protect-AfText -Redactor $r -Text 'HP LaserJet on \\srv\HP, also \\srv\Other'
+        $hp | Should -Match '^HP LaserJet on <NAME-\d+>, also <NAME-\d+>\\<SHARE-\d+>$'
+    }
+
     It 'leaves Windows device paths alone' {
         $r = New-AfRedactor -Names @('ALICE-PC') -Serials @()
         Protect-AfText -Redactor $r -Text '\\?\Volume{1234}\ and \\.\PHYSICALDRIVE0' | Should -Be '\\?\Volume{1234}\ and \\.\PHYSICALDRIVE0'

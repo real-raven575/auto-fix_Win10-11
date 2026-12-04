@@ -112,7 +112,10 @@ function Add-AfRedactionName {
     .SYNOPSIS
         Adds names found during a run (servers, domains, accounts) to the redactor.
         Each name is also hidden by its parts: 'fs01.contoso.local' adds 'fs01', and
-        'CONTOSO\jdoe' adds 'CONTOSO' and 'jdoe'.
+        'CONTOSO\jdoe' adds 'CONTOSO' and 'jdoe'. A \\server\share path is the exception:
+        it is hidden only as a path (whole, and as \\server), never by its bare parts, so a
+        share called 'printer' or 'HP' never blanks those words in Auto-Fixer's own text or
+        in file names. Other \\server\share mentions are caught by the UNC rule.
     #>
     [CmdletBinding()]
     param(
@@ -123,6 +126,7 @@ function Add-AfRedactionName {
     $parts = foreach ($name in $Names) {
         if (-not $name) { continue }
         $name
+        if ($name -match '^\\\\(?<server>[^\\/\s]+)') { '\\' + $Matches.server; continue }
         foreach ($piece in ($name -split '[\\@/]')) { $piece; ($piece -split '\.')[0] }
     }
     $Redactor.Names = @(@($Redactor.Names) + @($parts) | Where-Object { Test-AfRedactableName $_ } | Sort-Object -Unique | Sort-Object Length -Descending)
