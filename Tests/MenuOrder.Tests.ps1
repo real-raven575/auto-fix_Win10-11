@@ -42,8 +42,17 @@ Describe 'Menu order' {
     It 'main menu: scan, report, repair, then each problem area, then tools' {
         $calls = Get-MenuCall 'Invoke-AfMainMenu' @{ SettingsPath = (Join-Path $TestDrive 'settings.json'); OutputRoot = (Join-Path $TestDrive 'Runs'); ScanAction = { }; ReadKey = { 'y' } }
         $main = @($calls | Where-Object Title -EQ 'Main menu')[0]
-        Get-Keys $main | Should -Be 'S P R N O C X T A Q'
-        @($main.Items | Where-Object Divider | ForEach-Object Key) -join ' ' | Should -Be 'R C'
+        Get-Keys $main | Should -Be 'S P R N O C I X T A Q'
+        @($main.Items | Where-Object Divider | ForEach-Object Key) -join ' ' | Should -Be 'R I'
+        Assert-Fits $main
+    }
+
+    It 'main menu in Technician mode: Windows tweaks after About, and it still fits' {
+        $path = Join-Path $TestDrive 'tech-settings.json'
+        Save-AfSettings -Settings (New-TestSettings 'Technician') -Path $path
+        $calls = Get-MenuCall 'Invoke-AfMainMenu' @{ SettingsPath = $path; OutputRoot = (Join-Path $TestDrive 'Runs'); ScanAction = { }; ReadKey = { 'y' } }
+        $main = @($calls | Where-Object Title -EQ 'Main menu')[0]
+        Get-Keys $main | Should -Be 'S P R N O C I X T A K Q'
         Assert-Fits $main
     }
 

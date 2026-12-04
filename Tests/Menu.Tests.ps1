@@ -110,10 +110,10 @@ Describe 'The X key (open the logs folder)' {
         }
     }
 
-    It 'works from the main menu by X, by number 7 and from a submenu, then turns off when the menu closes' {
+    It 'works from the main menu by X, by number 8 and from a submenu, then turns off when the menu closes' {
         $path = Join-Path $TestDrive 'x-settings.json'
         Invoke-AfMainMenu -SettingsPath $path -OutputRoot $script:Runs -ScanAction { } -OpenFolderAction $script:OpenFolder `
-            -ReadKey (New-KeyReader 'Enter', 'x', '7', 't', 'x', 'b', 'q', 'y') 6>$null
+            -ReadKey (New-KeyReader 'Enter', 'x', '8', 't', 'x', 'b', 'q', 'y') 6>$null
         $script:Opened.Count | Should -Be 3
         InModuleScope AutoFixer { $script:AfLogKey | Should -BeNullOrEmpty }
     }
@@ -177,7 +177,8 @@ Describe 'Invoke-AfMainMenu' {
     }
 
     It 'does not ask for the mode again once it is saved' {
-        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader '2', 'y', 'q', 'y')
+        # Technician (2), Y to the warning, N to the Online offer, then quit.
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader '2', 'y', 'n', 'q', 'y')
         (Read-AfSettings -Path $script:Path).Mode | Should -Be 'Technician'
         # Second start: the first key goes straight to the main menu.
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader '1', 'Enter', 'q', 'y')
@@ -200,34 +201,77 @@ Describe 'Invoke-AfMainMenu' {
     }
 
     It 'asks Y/N before every unredacted save, even with the setting on' {
-        # Settings (8) > 5 (save unredacted) > Y > Back, then scan twice: Y, then N. Each scan waits for a key.
+        # Settings (9) > 5 (save unredacted) > Y > Back, then scan twice: Y, then N. Each scan waits for a key.
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '8', '5', 'y', 'b', '1', 'y', 'Enter', '1', 'n', 'Enter', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '5', 'y', 'b', '1', 'y', 'Enter', '1', 'n', 'Enter', 'q', 'y')
         (Read-AfSettings -Path $script:Path).SaveSensitive | Should -BeTrue
         $script:Calls | Should -Be @('scan show=False save=True', 'scan show=False save=False')
     }
 
     It 'turns the on-screen switch on without a prompt' {
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '8', '4', 'b', '1', 'Enter', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '4', 'b', '1', 'Enter', 'q', 'y')
         $script:Calls | Should -Be @('scan show=True save=False')
     }
 
     It 'leaves Technician mode without a prompt, but enters it only after Y' {
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '8', '1', 'n', 'b', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '1', 'n', 'b', 'q', 'y')
         (Read-AfSettings -Path $script:Path).Mode | Should -Be 'Standard'
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader '8', '1', 'y', 'b', 'q', 'y')
+            -ReadKey (New-KeyReader '9', '1', 'y', 'n', 'b', 'q', 'y')
         (Read-AfSettings -Path $script:Path).Mode | Should -Be 'Technician'
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader '8', '1', 'b', 'q', 'y')
+            -ReadKey (New-KeyReader '9', '1', 'b', 'q', 'y')
         (Read-AfSettings -Path $script:Path).Mode | Should -Be 'Standard'
+    }
+
+    It 'offers Online right after Technician is chosen on first launch, off unless Y' {
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader '2', 'y', 'y', 'q', 'y') 6>$null
+        $s = Read-AfSettings -Path $script:Path
+        $s.Mode | Should -Be 'Technician'
+        $s.Online | Should -BeTrue
+
+        Remove-Item $script:Path -Force
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader '2', 'y', 'Escape', 'q', 'y') 6>$null
+        $s = Read-AfSettings -Path $script:Path
+        $s.Mode | Should -Be 'Technician'
+        $s.Online | Should -BeFalse
+
+        # Standard never sees the offer: the next key goes straight to the main menu.
+        Remove-Item $script:Path -Force
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader 'Enter', 'q', 'y') 6>$null
+        (Read-AfSettings -Path $script:Path).Online | Should -BeFalse
+    }
+
+    It 'offers Online when Technician is turned on in Settings, and not when Online is already on' {
+        # First launch Standard; Settings (8) > Mode (1) > Y > Y to Online.
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader 'Enter', '9', '1', 'y', 'y', 'b', 'q', 'y') 6>$null
+        $s = Read-AfSettings -Path $script:Path
+        $s.Mode | Should -Be 'Technician'
+        $s.Online | Should -BeTrue
+        # Back to Standard (no prompt), then Technician again: Online is on, so no second question.
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader '9', '1', '1', 'y', 'b', 'q', 'y') 6>$null
+        $s = Read-AfSettings -Path $script:Path
+        $s.Mode | Should -Be 'Technician'
+        $s.Online | Should -BeTrue
+        # Standard (1) and Online off (4) with no prompts; then N on the Technician warning
+        # asks nothing more and changes nothing.
+        Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader '9', '1', '4', '1', 'n', 'b', 'q', 'y') 6>$null
+        $s = Read-AfSettings -Path $script:Path
+        $s.Mode | Should -Be 'Standard'
+        $s.Online | Should -BeFalse
     }
 
     It 'goes back from Settings and quits from the main menu on Esc' {
         Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '8', 'Escape', 'Escape', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', 'Escape', 'Escape', 'y')
         (Read-AfSettings -Path $script:Path).Mode | Should -Be 'Standard'
         $script:Calls.Count | Should -Be 0
     }

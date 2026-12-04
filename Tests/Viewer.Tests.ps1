@@ -205,7 +205,7 @@ Describe 'Finding lines' {
 
     It 'names where a fix is in the menu, the same way report.html does' {
         InModuleScope AutoFixer {
-            Get-AfFixText -Fixes @('FIX-SFC') | Should -Be 'FIX-SFC (main menu 2, Repair system files: S)'
+            Get-AfFixText -Fixes @('FIX-SFC') | Should -Be 'FIX-SFC (main menu 3, Repair system files: S)'
             Get-AfFixText -Fixes @() | Should -Be 'Advice only'
             Get-AfFixText -Fixes @($null) | Should -Be 'Advice only'
         }
