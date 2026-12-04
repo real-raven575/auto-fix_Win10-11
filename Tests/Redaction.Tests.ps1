@@ -165,3 +165,22 @@ Describe 'Confirm-AfSaveSensitive' {
         Confirm-AfSaveSensitive -ReadKey (New-KeyReader 'a', 'b') | Should -BeFalse
     }
 }
+
+Describe 'Get-AfRedactionLabel' {
+    It 'names both switches, so a label never says redacted while reports are saved unredacted' {
+        InModuleScope AutoFixer {
+            $cases = @(
+                @{ Show = $false; Save = $false; Banner = 'ON'; Status = 'redacted'; All = $true }
+                @{ Show = $true; Save = $false; Banner = 'screen OFF'; Status = 'shown on screen; reports redacted'; All = $false }
+                @{ Show = $false; Save = $true; Banner = 'reports OFF'; Status = 'redacted on screen; reports NOT redacted'; All = $false }
+                @{ Show = $true; Save = $true; Banner = 'OFF'; Status = 'shown on screen; reports NOT redacted'; All = $false }
+            )
+            foreach ($c in $cases) {
+                $label = Get-AfRedactionLabel -ShowSensitive $c.Show -SaveSensitive $c.Save
+                $label.Banner | Should -Be $c.Banner
+                $label.Status | Should -Be $c.Status
+                $label.AllRedacted | Should -Be $c.All
+            }
+        }
+    }
+}

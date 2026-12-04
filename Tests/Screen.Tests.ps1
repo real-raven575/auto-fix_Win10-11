@@ -171,6 +171,12 @@ Describe 'The screen grid' {
             & $row 4 | Should -Match 'NOT ADMIN'
             & $row 4 | Should -Match 'Online: ON'
             & $row 4 | Should -Match 'Redaction: ON'
+            # Saving reports without redaction shows in the strip too, not only on-screen data.
+            $settings.SaveSensitive = $true
+            $script:AfUi = @{ IsAdmin = $false; Settings = $settings }
+            $saving = New-AfMenuScreen -Display $d -Title 'Main menu' -Items $Items -Index 1 -Kind 'Main' -Mode 'Technician' -EscapeLabel 'Quit'
+            $script:AfUi = $null
+            (-join $saving.Ch[4]) | Should -Match 'Redaction: reports OFF'
             & $row 6 | Should -Match 'MAIN MENU'
             & $row 6 | Should -Match 'WHAT THIS DOES'
             & $row 8 | Should -Match ('{0}  2  \(R\)epair Windows files   \[ADMIN\] \[CHG\]' -f [regex]::Escape([string]$script:AfGlyph.Pointer))

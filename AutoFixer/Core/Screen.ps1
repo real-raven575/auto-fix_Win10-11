@@ -347,7 +347,8 @@ function Add-AfBannerArea {
         [string] $Style = 'Branded',
         [bool] $IsAdmin,
         [bool] $Online,
-        [bool] $Redacted = $true
+        [bool] $Redacted = $true,
+        [bool] $ReportsRedacted = $true
     )
 
     $g = $script:AfGlyph
@@ -378,9 +379,10 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
+    $redaction = Get-AfRedactionLabel -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted)
     $parts = @(
         @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = @('OFF', 'ON')[[int]$Redacted]; Warn = -not $Redacted }
+        @{ Name = 'Redaction: '; Value = $redaction.Banner; Warn = -not $redaction.AllRedacted }
     )
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
@@ -505,13 +507,14 @@ function Get-AfUiState {
     [CmdletBinding()]
     param()
 
-    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true }
+    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true; ReportsRedacted = $true }
     $ui = $script:AfUi
     if ($ui) {
         $state.IsAdmin = [bool]$ui.IsAdmin
         if ($ui.Settings) {
             $state.Online = [bool]$ui.Settings.Online
             $state.Redacted = -not [bool]$ui.Settings.ShowSensitive
+            $state.ReportsRedacted = -not [bool]$ui.Settings.SaveSensitive
         }
     }
     return $state
@@ -525,7 +528,7 @@ function Show-AfWorkTop {
 
     $state = Get-AfUiState
     $screen = New-AfScreen
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Write-AfScreen -Screen $screen -Display $Display -WorkTop
 }
 
@@ -625,7 +628,7 @@ function New-AfMenuScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
 
     $right = $BoxRight
     if ($ItemInfo) { $right = 51 }

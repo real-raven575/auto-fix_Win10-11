@@ -246,6 +246,24 @@ function Read-AfKey {
     }
 }
 
+function Get-AfRedactionLabel {
+    <#
+    .SYNOPSIS
+        One wording for where sensitive data is hidden, from both privacy switches:
+        Show sensitive data on screen, and Save reports without redaction.
+        Banner is the console strip value, Status the window's bottom bar text.
+    #>
+    [CmdletBinding()]
+    param([bool] $ShowSensitive, [bool] $SaveSensitive)
+
+    $banner = 'ON'
+    $status = 'redacted'
+    if ($ShowSensitive -and $SaveSensitive) { $banner = 'OFF'; $status = 'shown on screen; reports NOT redacted' }
+    elseif ($ShowSensitive) { $banner = 'screen OFF'; $status = 'shown on screen; reports redacted' }
+    elseif ($SaveSensitive) { $banner = 'reports OFF'; $status = 'redacted on screen; reports NOT redacted' }
+    [pscustomobject]@{ Banner = $banner; Status = $status; AllRedacted = -not ($ShowSensitive -or $SaveSensitive) }
+}
+
 function Confirm-AfSaveSensitive {
     <#
     .SYNOPSIS

@@ -328,6 +328,13 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
                 # The note belonged to the earlier click, so the next page clears it.
                 $state.Note | Should -BeNullOrEmpty
                 $ui.StatusHost.Children.Count | Should -Be 5
+                # The bottom bar follows both privacy switches.
+                $state.Settings.SaveSensitive = $true
+                Update-AfGuiChrome -Ui $ui -State $state
+                $names = @($ui.StatusHost.Children | ForEach-Object { [System.Windows.Automation.AutomationProperties]::GetName($_) })
+                $names | Should -Contain 'Sensitive data: redacted on screen; reports NOT redacted'
+                $state.Settings.SaveSensitive = $false
+                Update-AfGuiChrome -Ui $ui -State $state
 
                 # Technician with Yes to the Online offer saves both; Online is off otherwise.
                 (Read-AfSettings -Path $path).Online | Should -BeFalse

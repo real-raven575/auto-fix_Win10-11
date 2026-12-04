@@ -370,8 +370,7 @@ function Update-AfGuiChrome {
     $net = 'Off'
     if ($s -and $s.Online) { $net = 'On only when a step needs it (asks first)' }
     & $add 'E774' ('Internet: {0}' -f $net)
-    $red = 'redacted'
-    if ($show) { $red = 'shown on screen' }
+    $red = (Get-AfRedactionLabel -ShowSensitive $show -SaveSensitive ($s -and $s.SaveSensitive)).Status
     & $add 'E72E' ('Sensitive data: {0}' -f $red)
     $bg = 'none'
     if ($State.Scan) { $bg = 'scan' }
