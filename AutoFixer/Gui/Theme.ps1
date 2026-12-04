@@ -217,6 +217,20 @@ function Get-AfThemePalette {
     return [pscustomobject]@{ Base = $Base; Colors = $colors; Groups = $groups; Tags = $tags; Badges = $badges }
 }
 
+function Get-AfGuiWordmark {
+    # Which AUTO-FIXER wordmark file to show (TEAM Creative, raven575 picks 2026-11-11):
+    # Herd edition = tile mosaic #10, Plain edition = business lockup #12 in black on light
+    # and white on dark. High contrast gets no picture, so the plain text name shows.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([bool] $Plain, [string] $Base = 'Light')
+
+    if ($Base -eq 'HighContrast') { return $null }
+    if (-not $Plain) { return 'wordmark-herd.png' }
+    if ($Base -eq 'Dark') { return 'wordmark-plain-white.png' }
+    return 'wordmark-plain-black.png'
+}
+
 function Read-AfGuiMenu {
     # Reads menu.json: Tiles (Home + left bar) and Footer (Settings, About).
     [CmdletBinding()]
@@ -246,7 +260,9 @@ function ConvertTo-AfWpfLabel {
     return $Label.Replace('_', '__').Replace('&', '_')
 }
 
-$script:AfGuiActions = @('scan', 'report', 'logs', 'settings', 'about', 'soon')
+$script:AfGuiActions = @('scan', 'report', 'logs', 'settings', 'about', 'soon', 'findings', 'repair', 'cleanup', 'printers')
+# Actions that show the "Are you sure?" dialog (Show-AfGuiConfirm) before they change anything.
+$script:AfGuiConfirmActions = @('repair', 'cleanup', 'printers')
 
 function Test-AfGuiMenu {
     # Checks menu.json against theme.json. Returns one line per problem; none = good.
@@ -273,7 +289,7 @@ function Test-AfGuiMenu {
         foreach ($t in @($item.tags)) { if ($tags -notcontains [string]$t) { "Tile '$id' tag '$t' is not in theme.json." } }
         if ($script:AfGuiActions -notcontains [string]$item.action) { "Tile '$id' action '$($item.action)' is unknown." }
         $changes = (@($item.tags) -contains 'CHG')
-        if ($changes -and [string]$item.action -ne 'soon') { "Tile '$id' changes the PC but has no confirm step in this window yet." }
+        if ($changes -and [string]$item.action -ne 'soon' -and $script:AfGuiConfirmActions -notcontains [string]$item.action) { "Tile '$id' changes the PC but has no confirm step in this window yet." }
         if ($item.label) {
             $key = Get-AfAccessKey -Label ([string]$item.label)
             if (-not $key) { "Tile '$id' has no access-key letter (&)." }
@@ -281,4 +297,33 @@ function Test-AfGuiMenu {
             else { $seenKeys[$key] = $id }
         }
     }
+}
+
+function Get-AfGuiLogo {
+    # Which logo file to show (TEAM Creative FIXW-0027 v2, raven575 picked 2026-11-11):
+    # Branded = Wrench the Monkey (both eyes open), Plain = the four-bar mark, no mascot.
+    # Dark themes get the for-dark versions. High contrast gets no picture.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([bool] $Plain, [string] $Base = 'Light')
+
+    if ($Base -eq 'HighContrast') { return $null }
+    if ($Plain) {
+        if ($Base -eq 'Dark') { return 'logo-plain-white.png' }
+        return 'logo-plain-black.png'
+    }
+    if ($Base -eq 'Dark') { return 'logo-branded-dark.png' }
+    return 'logo-branded.png'
+}
+
+function Get-AfGuiSplashArt {
+    # Splash card art file for a base name such as 'splash-herd': '-dark' on dark themes,
+    # nothing in high contrast (the card shows its text instead).
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $Name, [string] $Base = 'Light')
+
+    if ($Base -eq 'HighContrast') { return $null }
+    if ($Base -eq 'Dark') { return ('{0}-dark.png' -f $Name) }
+    return ('{0}.png' -f $Name)
 }

@@ -106,19 +106,26 @@ Describe 'menu.json' {
         InModuleScope AutoFixer { @(Test-AfGuiMenu) | Should -BeNullOrEmpty }
     }
 
-    It 'lists every main menu task, with Printers marked SOON' {
+    It 'lists every main menu task, with Printers running in the window' {
         InModuleScope AutoFixer {
             $ids = @((Read-AfGuiMenu).Tiles.id)
-            foreach ($id in 'scan', 'repair', 'network', 'cleanup', 'office', 'printers', 'report', 'logs') { $ids | Should -Contain $id }
-            @(((Read-AfGuiMenu).Tiles | Where-Object id -eq 'printers').tags) | Should -Contain 'SOON'
+            foreach ($id in 'scan', 'findings', 'repair', 'network', 'cleanup', 'office', 'printers', 'report', 'logs') { $ids | Should -Contain $id }
+            $printers = (Read-AfGuiMenu).Tiles | Where-Object id -eq 'printers'
+            @($printers.tags) | Should -Not -Contain 'SOON'
+            @($printers.tags) | Should -Contain 'CHG'
+            $printers.action | Should -Be 'printers'
         }
     }
 
-    It 'only runs read-only tasks in this version' {
+    It 'runs a task that changes the PC only through the "Are you sure?" dialog' {
         InModuleScope AutoFixer {
             foreach ($t in (Read-AfGuiMenu).Tiles) {
-                if (@($t.tags) -contains 'CHG') { $t.action | Should -Be 'soon' -Because "$($t.id) changes the PC" }
+                if (@($t.tags) -contains 'CHG') { @('soon') + $script:AfGuiConfirmActions | Should -Contain $t.action -Because "$($t.id) changes the PC" }
             }
+            # Repair and Clean up run here now; Network and Office stay in the console.
+            ((Read-AfGuiMenu).Tiles | Where-Object id -eq 'repair').action | Should -Be 'repair'
+            ((Read-AfGuiMenu).Tiles | Where-Object id -eq 'cleanup').action | Should -Be 'cleanup'
+            ((Read-AfGuiMenu).Tiles | Where-Object id -eq 'network').action | Should -Be 'soon'
         }
     }
 
@@ -166,6 +173,74 @@ Describe 'Splash screen' {
     }
 }
 
+Describe 'AUTO-FIXER wordmarks' {
+    It 'uses the mosaic for Herd and the lockup for Plain, black on light and white on dark' {
+        InModuleScope AutoFixer {
+            Get-AfGuiWordmark -Plain $false -Base 'Light' | Should -Be 'wordmark-herd.png'
+            Get-AfGuiWordmark -Plain $false -Base 'Dark' | Should -Be 'wordmark-herd.png'
+            Get-AfGuiWordmark -Plain $true -Base 'Light' | Should -Be 'wordmark-plain-black.png'
+            Get-AfGuiWordmark -Plain $true -Base 'Dark' | Should -Be 'wordmark-plain-white.png'
+        }
+    }
+
+    It 'shows no picture in high contrast, so the text name shows instead' {
+        InModuleScope AutoFixer {
+            Get-AfGuiWordmark -Plain $false -Base 'HighContrast' | Should -BeNullOrEmpty
+            Get-AfGuiWordmark -Plain $true -Base 'HighContrast' | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'ships <File> as a real PNG, wide enough to stay sharp at 200% scaling' -ForEach @(
+        @{ File = 'wordmark-herd.png' }, @{ File = 'wordmark-plain-black.png' }, @{ File = 'wordmark-plain-white.png' }
+    ) {
+        $path = Join-Path $PSScriptRoot ('..\AutoFixer\Gui\Art\{0}' -f $File)
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $bytes[0..7] | Should -Be @(137, 80, 78, 71, 13, 10, 26, 10)
+        # IHDR width, big-endian, bytes 16-19. The left bar draws it at most 200 px wide.
+        # Cast first: shifting a [byte] keeps only 8 bits.
+        $width = ([int]$bytes[16] -shl 24) + ([int]$bytes[17] -shl 16) + ([int]$bytes[18] -shl 8) + [int]$bytes[19]
+        $width | Should -BeGreaterOrEqual 400
+    }
+
+    It 'uses Wrench for Branded and the four-bar mark for Plain, dark versions on dark' {
+        InModuleScope AutoFixer {
+            Get-AfGuiLogo -Plain $false -Base 'Light' | Should -Be 'logo-branded.png'
+            Get-AfGuiLogo -Plain $false -Base 'Dark' | Should -Be 'logo-branded-dark.png'
+            Get-AfGuiLogo -Plain $true -Base 'Light' | Should -Be 'logo-plain-black.png'
+            Get-AfGuiLogo -Plain $true -Base 'Dark' | Should -Be 'logo-plain-white.png'
+            Get-AfGuiLogo -Plain $true -Base 'HighContrast' | Should -BeNullOrEmpty
+            Get-AfGuiSplashArt -Name 'splash-herd' -Base 'Light' | Should -Be 'splash-herd.png'
+            Get-AfGuiSplashArt -Name 'splash-herd' -Base 'Dark' | Should -Be 'splash-herd-dark.png'
+            Get-AfGuiSplashArt -Name 'splash-herd' -Base 'HighContrast' | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'ships <File> as a real <Width>x<Height> PNG' -ForEach @(
+        @{ File = 'logo-branded.png'; Width = 256; Height = 256 }
+        @{ File = 'logo-branded-dark.png'; Width = 256; Height = 256 }
+        @{ File = 'logo-plain-black.png'; Width = 256; Height = 256 }
+        @{ File = 'logo-plain-white.png'; Width = 256; Height = 256 }
+        @{ File = 'splash-herd.png'; Width = 960; Height = 360 }
+        @{ File = 'splash-herd-dark.png'; Width = 960; Height = 360 }
+    ) {
+        $path = Join-Path $PSScriptRoot ('..\AutoFixer\Gui\Art\{0}' -f $File)
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $bytes[0..7] | Should -Be @(137, 80, 78, 71, 13, 10, 26, 10)
+        $w = ([int]$bytes[16] -shl 24) + ([int]$bytes[17] -shl 16) + ([int]$bytes[18] -shl 8) + [int]$bytes[19]
+        $h = ([int]$bytes[20] -shl 24) + ([int]$bytes[21] -shl 16) + ([int]$bytes[22] -shl 8) + [int]$bytes[23]
+        $w | Should -Be $Width
+        $h | Should -Be $Height
+    }
+
+    It 'puts the wordmark on the Auto-Fixer splash card' {
+        InModuleScope AutoFixer {
+            $card = @(Get-AfGuiSplashPlan -Plain $true)[0]
+            $card.Wordmark | Should -BeTrue
+            @(Get-AfGuiSplashPlan -Plain $false)[0].Wordmark | Should -BeFalse
+        }
+    }
+}
+
 Describe 'Window warnings match the console' {
     It 'uses the console Technician warning word for word' {
         InModuleScope AutoFixer {
@@ -205,6 +280,18 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
         @(Test-AfGuiLoad) | Should -BeNullOrEmpty
     }
 
+    It 'draws scroll bars in theme colours, not the light Windows default' {
+        InModuleScope AutoFixer {
+            $parts = New-AfGuiWindow
+            try {
+                $style = $parts.Window.Resources[[System.Windows.Controls.Primitives.ScrollBar]]
+                $style | Should -Not -BeNullOrEmpty
+                $parts.Window.Resources['AfScrollThumb'] | Should -Not -BeNullOrEmpty
+            }
+            finally { $parts.Window.Close() }
+        }
+    }
+
     It 'leaves the first-run page for Home once a mode is picked, and the tiles work after' {
         InModuleScope AutoFixer {
             $parts = New-AfGuiWindow
@@ -218,17 +305,29 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
                 $ui.Rail.IsHitTestVisible | Should -BeFalse
                 Show-AfGuiPage -Ui $ui -State $state -Page 'PageFirstRun' -Title 'Welcome to Auto-Fixer'
 
-                Complete-AfGuiFirstRun -Ui $ui -State $state -Mode 'Standard'
+                Complete-AfGuiFirstRun -Ui $ui -State $state -Mode 'Standard' -Style 'Plain'
                 $state.Page | Should -Be 'PageHome'
                 $ui.PageHome.Visibility | Should -Be 'Visible'
                 $ui.PageFirstRun.Visibility | Should -Be 'Collapsed'
                 $ui.Rail.IsHitTestVisible | Should -BeTrue
                 $ui.Rail.IsEnabled | Should -BeTrue
                 (Read-AfSettings -Path $path).Mode | Should -Be 'Standard'
+                (Read-AfSettings -Path $path).Style | Should -Be 'Plain'
+                $ui.WordmarkImage.Visibility | Should -Be 'Visible'
+                $ui.AppNameText.Visibility | Should -Be 'Collapsed'
+                # The Plain lockup carries the four-bar mark, so the separate logo stays hidden.
+                $ui.LogoImage.Visibility | Should -Be 'Collapsed'
+                $parts.Window.Icon | Should -Not -BeNullOrEmpty
 
+                $state.Note = 'Opened the logs folder. Older runs are one folder up, in Runs.'
+                Update-AfGuiChrome -Ui $ui -State $state
+                $ui.StatusHost.Children.Count | Should -Be 6
                 $about = [pscustomobject]@{ id = 'about'; label = '&About and credits'; icon = 'E946'; group = 'app'; tags = @(); action = 'about'; description = '' }
                 Invoke-AfGuiItem -Ui $ui -State $state -Item $about
                 $state.Page | Should -Be 'PageAbout'
+                # The note belonged to the earlier click, so the next page clears it.
+                $state.Note | Should -BeNullOrEmpty
+                $ui.StatusHost.Children.Count | Should -Be 5
 
                 # Technician with Yes to the Online offer saves both; Online is off otherwise.
                 (Read-AfSettings -Path $path).Online | Should -BeFalse
@@ -242,6 +341,159 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
                 $parts.Window.Close()
             }
         }
+    }
+}
+
+Describe 'Repair, Clean up and Findings pages' -Skip:(-not $script:CanLoadWindow) {
+    It 'builds a card per step and drive, and locks them without administrator rights' {
+        InModuleScope AutoFixer {
+            $parts = New-AfGuiWindow
+            $ui = $parts.Ui
+            $root = Join-Path ([IO.Path]::GetTempPath()) ('af-gui-pages-{0}' -f [guid]::NewGuid())
+            try {
+                $state = @{ Settings = [pscustomobject]@{ Mode = 'Standard'; Online = $false }; OutputRoot = $root; IsAdmin = $false; Redactor = (New-AfRedactor); CleanItems = $null }
+                Show-AfGuiRepairPage -Ui $ui -State $state -Window $parts.Window
+                # One card per SFC and DISM step, plus Run all.
+                $ui.RepairHost.Children.Count | Should -Be ($script:AfRepairSteps.Count + 1)
+                $ui.RepairAdminNote.Visibility | Should -Be 'Visible'
+                Show-AfGuiCleanupPage -Ui $ui -State $state -Window $parts.Window
+                $ui.CleanMeasure.IsEnabled | Should -BeFalse
+                $ui.CleanRun.Visibility | Should -Be 'Collapsed'
+
+                $state.IsAdmin = $true
+                $state.CleanItems = @(
+                    @{ Key = 'Temporary Files'; Label = 'Temporary files'; Group = 'Your files'; Size = 2048; Warn = 0; Checked = $true; Locked = $null }
+                    @{ Key = 'Setup Log Files'; Label = 'Windows setup log files'; Group = 'System files (administrator)'; Size = $null; Warn = 0; Checked = $false; Locked = 'Locked: the scan reads them.' }
+                )
+                Show-AfGuiCleanItems -Ui $ui -State $state
+                $boxes = @($ui.CleanItemsHost.Children | Where-Object { $_ -is [System.Windows.Controls.CheckBox] })
+                $boxes.Count | Should -Be 2
+                $boxes[1].IsEnabled | Should -BeFalse
+                # A locked item must look different, not just refuse the click.
+                $boxes[1].IsChecked | Should -BeFalse
+                $boxes[1].Content | Should -BeOfType [System.Windows.Controls.DockPanel]
+                $boxes[1].Content.Children[0].Text | Should -Be ([string][char]0xE72E)
+                $boxes[1].ToolTip | Should -Match 'cannot be ticked'
+                $boxes[0].Content | Should -BeOfType [System.Windows.Controls.TextBlock]
+                $ui.CleanRun.IsEnabled | Should -BeTrue
+                $ui.CleanTotal.Text | Should -Match '2\.0 KB'
+
+                Show-AfGuiFindingsPage -Ui $ui -State $state -Window $parts.Window
+                $ui.FindingsSummary.Text | Should -Match 'No saved scan yet'
+            }
+            finally { $parts.Window.Close() }
+        }
+    }
+}
+
+Describe 'Activity copy' -Skip:(-not $script:CanLoadWindow) {
+    It 'copies the selected rows, or all of them, as plain text' {
+        InModuleScope AutoFixer {
+            $parts = New-AfGuiWindow
+            try {
+                $ui = $parts.Ui
+                Enable-AfGuiActivityCopy -List $ui.TaskActivity
+                $ui.TaskActivity.SelectionMode | Should -Be 'Extended'
+                $ui.TaskActivity.ContextMenu.Items.Count | Should -Be 2
+                Add-AfGuiTaskLine -Ui $ui -Tag 'INFO' -Text 'Started'
+                Add-AfGuiTaskLine -Ui $ui -Tag 'OK' -Text 'SFC scan finished'
+                Get-AfGuiActivityText -List $ui.TaskActivity -All | Should -Be ("INFO  Started{0}OK    SFC scan finished" -f [Environment]::NewLine)
+                [void]$ui.TaskActivity.SelectedItems.Add($ui.TaskActivity.Items[1])
+                Get-AfGuiActivityText -List $ui.TaskActivity | Should -Be 'OK    SFC scan finished'
+            }
+            finally { $parts.Window.Close() }
+        }
+    }
+}
+
+Describe 'Themed Yes/No box' -Skip:(-not $script:CanLoadWindow) {
+    It 'replaces the grey MessageBox: No has the focus, OK-only has no Yes' {
+        InModuleScope AutoFixer {
+            $parts = New-AfGuiWindow
+            try {
+                $q = Show-AfGuiMessage -Window $parts.Window -Text 'Clear them anyway?' -NoShow
+                $q.Dialog.Title | Should -Be 'Auto-Fixer: Are you sure?'
+                $q.No.IsCancel | Should -BeTrue
+                $q.Yes.Parent | Should -Not -BeNullOrEmpty
+                $q.Answer.Yes | Should -BeFalse
+                $ok = Show-AfGuiMessage -Window $parts.Window -Text 'Something is already running.' -Title 'Auto-Fixer' -Icon 'Information' -OkOnly -NoShow
+                $ok.Yes.Parent | Should -BeNullOrEmpty
+                [string]$ok.No.Content | Should -Be 'OK'
+                $q.Dialog.Close(); $ok.Dialog.Close()
+            }
+            finally { $parts.Window.Close() }
+        }
+    }
+}
+
+Describe 'Printers page' -Skip:(-not $script:CanLoadWindow) {
+    It 'shows a card per printer with its fixes, locks [ADMIN] fixes, and adds Technician removals' {
+        InModuleScope AutoFixer {
+            $parts = New-AfGuiWindow
+            $ui = $parts.Ui
+            try {
+                $check = [pscustomobject]@{
+                    SpoolerState = 'Running'; StartMode = 'Auto'; Crashes = 0; PrintErrors = 0; JobCount = 2; SpoolReadable = $true; SpoolFileCount = 0; SpoolBytes = 0
+                    WindowsManagesDefault = $false; RecoveryRestarts = $true; OtherProcessors = @(); PossibleDuplicates = @()
+                    Printers = @(
+                        [pscustomobject]@{ Name = 'Office Laser'; Status = 'Normal'; Offline = $true; Default = $false; PortKind = 'Network'; Driver = 'HP'; Jobs = 2; OldestMinutes = 40; ErrorJobs = 0 }
+                        [pscustomobject]@{ Name = 'Office Laser (Copy 1)'; Status = 'Normal'; Offline = $false; Default = $true; PortKind = 'Network'; Driver = 'HP'; Jobs = 0; OldestMinutes = $null; ErrorJobs = 0 }
+                    )
+                    Duplicates = @([pscustomobject]@{ Names = @('Office Laser', 'Office Laser (Copy 1)'); Keep = 'Office Laser (Copy 1)'; PortKind = 'Network' })
+                }
+                $state = @{ Settings = [pscustomobject]@{ Mode = 'Standard'; ShowSensitive = $false }; IsAdmin = $false; Redactor = (New-AfRedactor); PrintCheck = $check; PrintShared = $null; PrintDrivers = $null }
+                Add-AfRedactionName -Redactor $state.Redactor -Names @($check.Printers.Name)
+                Show-AfGuiPrintersPage -Ui $ui -State $state -Window $parts.Window
+                $ui.PrintAdminNote.Visibility | Should -Be 'Visible'
+                $buttons = @($ui.PrintHost.Children | ForEach-Object { if ($_ -is [System.Windows.Controls.Border]) { $_.Child.Children } } | Where-Object { $_ -is [System.Windows.Controls.WrapPanel] } | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] })
+                $keys = @($buttons | ForEach-Object { $_.Tag.Key })
+                # Offline with jobs: test page, online again, cancel its jobs, make default.
+                foreach ($k in 'T', 'O', 'J', 'D', 'R', 'C', 'W', 'N') { $keys | Should -Contain $k }
+                $keys | Should -Not -Contain 'M'
+                $keys | Should -Not -Contain 'P'
+                $keys | Should -Not -Contain 'S'
+                @($buttons | Where-Object { $_.Tag.Key -eq 'J' })[0].IsEnabled | Should -BeFalse
+                @($buttons | Where-Object { $_.Tag.Key -eq 'T' })[0].IsEnabled | Should -BeTrue
+                # Printer names are redacted on screen unless Show sensitive data is on.
+                $texts = New-Object System.Collections.ArrayList
+                $walk = { param($Node) if ($Node -is [System.Windows.Controls.TextBlock]) { [void]$texts.Add($Node.Text) }
+                    foreach ($c in [System.Windows.LogicalTreeHelper]::GetChildren($Node)) { if ($c -is [System.Windows.DependencyObject]) { & $walk $c } } }
+                & $walk $ui.PrintHost
+                $texts.Count | Should -BeGreaterThan 5
+                ($texts -join ' ') | Should -Not -Match 'Office Laser'
+
+                $state.Settings = [pscustomobject]@{ Mode = 'Technician'; ShowSensitive = $true }
+                $state.IsAdmin = $true
+                $state.PrintDrivers = @('Old Canon')
+                Show-AfGuiPrintersPage -Ui $ui -State $state -Window $parts.Window
+                $ui.PrintAdminNote.Visibility | Should -Be 'Collapsed'
+                $buttons = @($ui.PrintHost.Children | ForEach-Object { if ($_ -is [System.Windows.Controls.Border]) { $_.Child.Children } } | Where-Object { $_ -is [System.Windows.Controls.WrapPanel] } | ForEach-Object { $_.Children } | Where-Object { $_ -is [System.Windows.Controls.Button] })
+                $keys = @($buttons | ForEach-Object { $_.Tag.Key })
+                foreach ($k in 'M', 'P', 'V', 'U') { $keys | Should -Contain $k }
+                @($buttons | Where-Object { -not $_.IsEnabled }).Count | Should -Be 0
+                # The copy to keep starts on the suggested one.
+                ([string]@($buttons | Where-Object { $_.Tag.Key -eq 'P' })[0].Tag.Combo.SelectedItem.Tag) | Should -Be 'Office Laser (Copy 1)'
+            }
+            finally { $parts.Window.Close() }
+        }
+    }
+}
+
+Describe 'Mouse wheel hand-off from the Activity box to the page' {
+    It 'passes the wheel on only at the edge it is moving toward' -TestCases @(
+        @{ Offset = 0; Scrollable = 100; Delta = 120; Pass = $true }    # top, wheel up
+        @{ Offset = 0; Scrollable = 100; Delta = -120; Pass = $false }  # top, wheel down
+        @{ Offset = 50; Scrollable = 100; Delta = 120; Pass = $false }  # middle
+        @{ Offset = 50; Scrollable = 100; Delta = -120; Pass = $false } # middle
+        @{ Offset = 100; Scrollable = 100; Delta = -120; Pass = $true } # bottom, wheel down
+        @{ Offset = 100; Scrollable = 100; Delta = 120; Pass = $false } # bottom, wheel up
+        @{ Offset = 0; Scrollable = 0; Delta = -120; Pass = $true }     # nothing to scroll
+    ) {
+        param($Offset, $Scrollable, $Delta, $Pass)
+        InModuleScope AutoFixer -Parameters @{ O = $Offset; S = $Scrollable; D = $Delta } {
+            param($O, $S, $D)
+            Test-AfGuiPassScroll -Offset $O -Scrollable $S -Delta $D
+        } | Should -Be $Pass
     }
 }
 
