@@ -112,7 +112,7 @@ Describe 'Built-in words and shared paths' {
         $out | Should -Match 'could not add the printer: the print server <NAME-\d+> cannot'
         $out | Should -Match '-printer\.log$'
         $hp = Protect-AfText -Redactor $r -Text 'HP LaserJet on \\srv\HP, also \\srv\Other'
-        $hp | Should -Match '^HP LaserJet on <NAME-\d+>, also <NAME-\d+>\\<SHARE-\d+>$'
+        $hp | Should -Match '^HP LaserJet on <NAME-\d+>, also \\\\<HOST-\d+>\\<SHARE-\d+>$'
     }
 
     It 'leaves Windows device paths alone' {
