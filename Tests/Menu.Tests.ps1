@@ -199,12 +199,22 @@ Describe 'Invoke-AfMainMenu' {
         $script:Calls[0] | Should -Match '20261024-020000'
     }
 
-    It 'asks Y/N before an unredacted save, and turns the setting off after one' {
+    It 'asks Y/N before an unredacted save, and in Standard turns the setting off after one' {
         # Settings (9) > 3 (save unredacted) > Y > Back, then scan: Y saves real values once.
         # The second scan asks nothing and stays redacted. Each scan waits for a key.
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
             -ReadKey (New-KeyReader 'Enter', '9', '3', 'y', 'b', '1', 'y', 'Enter', '1', 'Enter', 'q', 'y')
         (Read-AfSettings -Path $script:Path).SaveSensitive | Should -BeFalse
+        $script:Calls | Should -Be @('scan show=False save=True', 'scan show=False save=False')
+    }
+
+    It 'in Technician mode keeps the setting on after an unredacted save, and still asks every scan' {
+        $tech = [pscustomobject]@{ SchemaVersion = 1; Mode = 'Technician'; ShowSensitive = $false; SaveSensitive = $true; Online = $false; Style = 'Branded'; Theme = 'System' }
+        Save-AfSettings -Settings $tech -Path $script:Path
+        # Scan: Y saves real values; the second scan asks again (N keeps that one redacted).
+        Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
+            -ReadKey (New-KeyReader '1', 'y', 'Enter', '1', 'n', 'Enter', 'q', 'y')
+        (Read-AfSettings -Path $script:Path).SaveSensitive | Should -BeTrue
         $script:Calls | Should -Be @('scan show=False save=True', 'scan show=False save=False')
     }
 

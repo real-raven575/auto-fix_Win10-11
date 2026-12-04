@@ -764,8 +764,12 @@ function Start-AfGuiScan {
     if ($s.SaveSensitive) {
         $saveUnredacted = Show-AfGuiQuestion -Window $Window -Text (Get-AfGuiText 'SaveSensitive')
         if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'Keeping redaction on for saved reports.' }
+        elseif ($s.Mode -eq 'Technician') {
+            # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'Saving this report without redaction. The setting stays on until you turn it off in Settings.'
+        }
         else {
-            # One report only: the setting turns itself off, so it never stays on by accident.
+            # Standard: one report only. The setting turns itself off, so it never stays on by accident.
             $s.SaveSensitive = $false
             Save-AfGuiSettings -Ui $Ui -State $State -Window $Window
             Sync-AfGuiSettingsPage -Ui $Ui -State $State
