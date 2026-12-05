@@ -1,22 +1,39 @@
-# auto-fix_Win10-11
+# Auto-Fixer
 
-Auto-Fixer is a PowerShell app that reads a Windows PC's existing logs, finds crashes and failures, explains them in plain English, and runs safe, reversible fixes with the user's approval. It shows a live activity list, a progress bar and a time estimate the whole way through.
+[![CI](https://github.com/real-raven575/auto-fix_Win10-11/actions/workflows/ci.yml/badge.svg)](https://github.com/real-raven575/auto-fix_Win10-11/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6) ![PowerShell 5.1 and 7](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE)
 
-## Status
+**A free, safe repair tool for Windows 10 and 11.** Auto-Fixer reads the logs your PC already keeps, finds crashes and failures, explains them in plain English, and fixes them only with your OK. It is made for technicians who need a tool they can trust on a customer's PC, and for everyone else who wants to fix their own PC without fear.
 
-**M1: scan and report.** Read-only. It reads nine log sources, matches them against issue signatures and writes a JSON and HTML report.
+## What it does
 
-**M2: menu and user modes.** A console menu, a first-launch choice between Standard and Technician mode, and `settings.json`.
+- 🔍 **Scan** (read-only): reads nine Windows log sources, matches them against known problems, and shows the findings worst first, each with its explanation, suggested fix and evidence.
+- 🛠️ **Repair Windows files**: SFC and DISM, with a restore point offered first, real progress and honest results.
+- 🌐 **Network and domain**: network tools, saved drive passwords, and (Technician mode) domain join, trust repair, local admin, profile move and the sign-in source check.
+- 🧹 **Clean up**: disk space, Windows' own Disk Cleanup, and TRIM for SSDs or defrag for hard drives.
+- 📧 **Office and Outlook**: finds every OST and PST file and reads the mail dates in each PST, read-only.
+- 🖨️ **Printers**: a printer and spooler check, then the common printer fixes.
+- 🪟 **Two ways to use it**: a keyboard menu that also works over remote sessions, and the Auto-Fixer window that follows your Windows theme.
 
-**Release 1.2: SFC and DISM repairs.** Main menu item 2 brings in raven575's SFC + DISM Repair Tool v1.1 (kept unchanged in `reference/`), with the gaps from its review fixed. See [Repair system files](#repair-system-files).
+## Safe by default
 
-**Version 1.3 (current).** Now at 1.3.8. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
+- **Read-only first.** The scan and every check change nothing.
+- **Asks before any change.** Each step that changes the PC says what it will do and waits for your Y. Repairs offer a restore point first.
+- **Private.** Names, serial numbers, IP addresses and other personal data are hidden on screen and in every saved file unless you turn that off.
+- **No telemetry.** Nothing is sent anywhere. Logs stay on the PC. It goes online only when a step needs it, only with the Online switch on, and it says where and why first.
+- **Honest.** Failures are reported with the exit code and what it means.
+- **Nothing to install.** It runs on the Windows PowerShell 5.1 already built into Windows 10 and 11.
 
-- **Network and domain.** Main menu item 3 clears saved network-drive passwords and checks, joins, repairs or leaves a domain. See [Network and domain](#network-and-domain).
-- **Clean up.** Main menu item 4 shows disk space used and free, runs Windows' own Disk Cleanup for your files and system files, and TRIM for SSDs or defrag for hard drives. See [Clean up](#clean-up).
-- **Printers.** Checks printers and queues, finds duplicate printers and adds a printer. See [Printers](#printers).
+## Get it
 
-What comes next is on the wiki's [What's next](docs/wiki/Whats-next.md) page.
+1. On this page, click the green **Code** button, then **Download ZIP**, and unzip it anywhere, such as your Desktop.
+2. Double-click **`AutoFix.bat`** and say **Yes** to the Windows administrator prompt.
+3. Press **Enter** for Standard mode, then **1** to run the read-only scan, and **V** to read the results.
+
+The [wiki](https://github.com/real-raven575/auto-fix_Win10-11/wiki) has a step-by-step guide, the FAQ and what's coming next.
+
+**Version 1.3 (current).** Now at 1.3.8. Changes in each version are in [CHANGELOG.md](CHANGELOG.md).
+
+**Contents:** [Run it](#run-it) · [Repair system files](#repair-system-files) · [Where logs are saved](#where-logs-are-saved) · [Network and domain](#network-and-domain) · [Office and Outlook](#office-and-outlook) · [Printers](#printers) · [Clean up](#clean-up) · [Windows tweaks](#windows-tweaks) · [What it reads](#what-it-reads) · [Adding an issue signature](#adding-an-issue-signature) · [Tests](#tests) · [About and credits](#about-and-credits) · [Feedback](#feedback)
 
 ## Run it
 
@@ -262,8 +279,10 @@ Main menu **(A)bout and credits** (press A) shows who wrote Auto-Fixer, its lice
 
 **Made with AI.** Most of the code and text here was written by Claude, an AI model by Anthropic, working for raven575 as part of the Herd of Helpers. raven575 reviews and approves every change. © 2026 raven575, Herd of Helpers (Claude).
 
-Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer. Contact: admin@herdofhelpers.com.
+Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer.
 
 ## Feedback
 
 Found a bug or have an idea? [Open an issue on GitHub](https://github.com/real-raven575/auto-fix_Win10-11/issues/new/choose). Please never paste a full log, a computer name, a user name or anything private: Auto-Fixer's reports are redacted by default, so attach those instead.
+
+Found a security problem? Please don't open a public issue; see [SECURITY.md](SECURITY.md). Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
