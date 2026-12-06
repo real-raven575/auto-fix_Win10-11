@@ -16,6 +16,10 @@
 
 **Mail dates says to close Outlook.** An administrator window cannot talk to an Outlook you started. Close Outlook and try again.
 
+**A printer fix says it needs administrator rights.** Cancelling jobs, clearing the queue, restarting the spooler and connecting a shared printer's driver need them. Start through AutoFix.bat and say Yes to the Windows prompt.
+
+**The colours look wrong.** Start through AutoFix.bat. A PowerShell window can redefine some colours; to turn colour off, pick **Plain** under Settings or set `NO_COLOR`.
+
 **Can I use it on a customer's PC?** Yes, with the owner's OK. It is read-only until you approve a change, redacts personal data, and keeps its logs on that PC.
 
-**Where do I report a problem?** Open an issue on the GitHub repo. Remove anything personal first; the logs are already redacted.
+**Where do I report a problem?** Open an issue on the GitHub repo. Remove anything personal first; the logs are already redacted. Security problems go to the repo's **Security** tab instead (see SECURITY.md).
