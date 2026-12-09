@@ -10,7 +10,7 @@ Auto-Fixer is a PowerShell app that reads a Windows PC's existing logs, finds cr
 
 **Release 1.2: SFC and DISM repairs.** Main menu item 2 brings in raven575's SFC + DISM Repair Tool v1.1 (kept unchanged in `reference/`), with the gaps from its review fixed. See [Repair system files](#repair-system-files).
 
-**Version 1.3 (current).** Now at 1.3.8. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
+**Version 1.3 (current).** Now at 1.3.9. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
 
 - **Network and domain.** Main menu item 3 clears saved network-drive passwords and checks, joins, repairs or leaves a domain. See [Network and domain](#network-and-domain).
 - **Clean up.** Main menu item 4 shows disk space used and free, runs Windows' own Disk Cleanup for your files and system files, and TRIM for SSDs or defrag for hard drives. See [Clean up](#clean-up).
@@ -245,7 +245,7 @@ Install-Module PSScriptAnalyzer -Scope CurrentUser
 
 ## One-off scripts
 
-Every one-off script starts from `Templates\HerdOneOff.ps1`, even a quick one. Copy it, rename it, and replace the example steps at the bottom. You get the Auto-Fixer look (cyan frame, or orange with `-Technician`), the progress bar, highlighted warnings and failures, and one result line per step. Read-only steps run first, and a step that changes the PC says what it will do and asks Y/N first. `-WhatIf` runs only the read-only steps and changes nothing, and `-Plain` turns colour off. With no keyboard (an RMM tool, SYSTEM or a scheduled task), or with `-Background`, it never asks, and change steps run only with `-Go YES`. It ends with one RESULT block, and computer, user and domain names are masked there and in the log. Fill in the HOW TO USE notes at the top of each copy, so another tech can run it cold. The log stays on the PC in `%ProgramData%\AutoFixer\OneOff`. Keep the copy pure ASCII and lint-clean.
+Every one-off script starts from `Templates\HerdOneOff.ps1`, even a quick one. Copy it, rename it, and replace the example steps at the bottom. You get the Auto-Fixer look (cyan frame, or orange with `-Technician`), the progress bar, highlighted warnings and failures, and one result line per step. Read-only steps run first, and a step that changes the PC says what it will do and asks Y/N first. `-WhatIf` runs only the read-only steps and changes nothing, and `-Plain` turns colour off. With no keyboard (an RMM tool, SYSTEM or a scheduled task), or with `-Background`, it never asks, and change steps run only with `-Go YES`. It ends with one copy-back block between the Herd markers (`COPY FROM HERE TO CLAUDE` ... `END OF COPY`), then a NEXT STEP box outside it; computer, user and domain names are masked in the block and in the log. Fill in the HOW TO USE notes at the top of each copy, so another tech can run it cold. The log stays on the PC in `%ProgramData%\AutoFixer\OneOff`. Keep the copy pure ASCII and lint-clean.
 
 ### Retry Store app updates
 
@@ -262,7 +262,7 @@ Main menu **(A)bout and credits** (press A) shows who wrote Auto-Fixer, its lice
 
 **Made with AI.** Most of the code and text here was written by Claude, an AI model by Anthropic, working for raven575 as part of the Herd of Helpers. raven575 reviews and approves every change. © 2026 raven575, Herd of Helpers (Claude).
 
-Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer. Contact: admin@herdofhelpers.com.
+Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer.
 
 ## Feedback
 
