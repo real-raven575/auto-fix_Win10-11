@@ -1,8 +1,10 @@
 # Battery health (Reports menu, plan 2026-11-18): Windows' own battery report, plus a plain summary.
 #   - read-only: powercfg /batteryreport only writes its report file; nothing on the PC is changed
-#   - the full report (battery-report.html) goes in this PC's logs folder and opens locally, never uploaded
-#   - the summary shows the battery's model (to search for a replacement) but never its serial:
-#     the serial is hidden on screen and in the log, and the XML copy that holds it is deleted after reading
+#   - only safe facts reach the screen and the log: model, maker, chemistry, capacities, health, cycles.
+#     powercfg can only write its report to a file, so the XML goes in a private temp folder, is read,
+#     and that folder is deleted at once. The PC name and the serial are never copied anywhere.
+#   - no report file is kept in the logs folder. The full HTML report is made only when asked,
+#     in the temp folder, with a warning that it shows the PC name and the battery serial
 #   - a PC with no battery gets one clear line, and nothing runs
 
 $script:AfBatteryGoodPercent = 80
@@ -125,7 +127,7 @@ function Get-AfBatteryText {
         $chem = $b.Chemistry
         if (-not $chem) { $chem = 'not reported' }
         & $add ('  Chemistry           : {0}' -f $chem)
-        & $add '  Serial              : hidden (it is in the full report only)' 'DarkGray'
+        & $add '  Serial              : hidden (only the full report shows it)' 'DarkGray'
         $unit = ' mWh'
         if ($b.Relative) { $unit = ' (relative units)' }
         $cap = { param($v) if ($null -eq $v) { 'not reported' } else { ([long]$v).ToString('N0', $inv) + $unit } }
@@ -160,12 +162,78 @@ function Invoke-AfPowercfg {
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = $output.Trim() }
 }
 
+function New-AfBatteryTempFolder {
+    # A private, new folder for one powercfg run: AF-battery-<guid> under -TempFolder.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [string] $TempFolder)
+
+    $path = Join-Path $TempFolder ('AF-battery-{0}' -f [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $path -Force
+    return $path
+}
+
+function Read-AfBatteryFacts {
+    <#
+    .SYNOPSIS
+        Runs powercfg's XML battery report into a private temp folder, reads the batteries,
+        and deletes that folder, whatever happens. Returns Batteries and Failed (the powercfg
+        result when it failed, else $null). Nothing is written anywhere else.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [scriptblock] $RunPowercfg,
+        [Parameter(Mandatory)] [string] $TempFolder
+    )
+
+    $result = [pscustomobject]@{ Batteries = @(); Failed = $null }
+    $work = New-AfBatteryTempFolder -TempFolder $TempFolder
+    try {
+        $xmlPath = Join-Path $work 'battery-report.xml'
+        $xml = & $RunPowercfg @('/batteryreport', '/xml', '/output', $xmlPath)
+        if ($xml.ExitCode -eq 0 -and (Test-Path -LiteralPath $xmlPath)) {
+            try { $result.Batteries = @(ConvertFrom-AfBatteryXml -Xml (Get-Content -LiteralPath $xmlPath -Raw -Encoding UTF8)) }
+            catch { Write-Verbose ('Battery XML: {0}' -f $_.Exception.Message) }
+        }
+        else { $result.Failed = $xml }
+    }
+    finally {
+        # The XML holds the PC name and the serial: it is never kept.
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $result
+}
+
+function New-AfBatteryFullReport {
+    <#
+    .SYNOPSIS
+        Only when the user asks: Windows' full HTML battery report, made in a new temp folder
+        (never the logs folder). Returns its path, or $null when powercfg failed.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)] [scriptblock] $RunPowercfg,
+        [string] $TempFolder = [IO.Path]::GetTempPath()
+    )
+
+    $work = New-AfBatteryTempFolder -TempFolder $TempFolder
+    $htmlPath = Join-Path $work 'battery-report.html'
+    $html = & $RunPowercfg @('/batteryreport', '/output', $htmlPath)
+    if ($html.ExitCode -eq 0 -and (Test-Path -LiteralPath $htmlPath)) { return $htmlPath }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    return $null
+}
+
+$script:AfBatteryFullReportWarning = 'The full report shows this PC''s name and the battery serial. It is made in your temp folder, never in the logs. Check it before you share it.'
+
 function Show-AfBatteryReport {
     <#
     .SYNOPSIS
-        Battery health: runs Windows' battery report into this PC's logs folder, shows a
-        plain summary and asks before opening the full report in the web browser.
-        Read-only. Returns ReportPath ($null when none was made) and Batteries.
+        Battery health: reads Windows' battery report and shows a plain summary of safe facts.
+        The log gets the same summary; no report file is kept. Read-only. Asks before making
+        and opening the full report. Returns Ok, Batteries, NoBattery and ReportPath (the
+        full report's path when one was made on request, else $null).
     #>
     [CmdletBinding()]
     param(
@@ -174,7 +242,7 @@ function Show-AfBatteryReport {
         [scriptblock] $GetBatteries = { Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop },
         # Called with the argument list; returns ExitCode and Output.
         [scriptblock] $RunPowercfg = { param($Arguments) Invoke-AfPowercfg -Arguments $Arguments },
-        # Called with the report's .html path.
+        # Called with the full report's .html path.
         [scriptblock] $OpenAction = { param($Path) Invoke-Item -LiteralPath $Path },
         [string] $TempFolder = [IO.Path]::GetTempPath(),
         [scriptblock] $ReadKey = { Read-AfMenuKey },
@@ -182,7 +250,7 @@ function Show-AfBatteryReport {
         [switch] $NoOpen
     )
 
-    $result = [pscustomobject]@{ ReportPath = $null; Batteries = @(); NoBattery = $false }
+    $result = [pscustomobject]@{ Ok = $false; ReportPath = $null; Batteries = @(); NoBattery = $false }
     Write-Host ''
     Write-Host '  Battery health. Read-only: nothing is changed.' -ForegroundColor Cyan
     Write-Host ''
@@ -195,35 +263,20 @@ function Show-AfBatteryReport {
 
     $redactor = New-AfRedactor
     $toolLog = New-AfToolLog -OutputRoot $OutputRoot -Kind 'battery' -Redactor $redactor -Task 'Battery health'
-    $stem = New-AfLogStem -OutputRoot $OutputRoot -Kind 'battery' -Extension 'html'
-    $htmlPath = '{0}.html' -f $stem
-    $xmlPath = Join-Path $TempFolder ('AF-battery-{0}.xml' -f [guid]::NewGuid().ToString('N'))
     $view = Open-AfProgressView -Title 'Battery report' -Mode $Mode
-    $batteries = @()
-    $failed = $null
     try {
-        Update-AfProgressView -View $view -Lines @('Windows battery report (powercfg): the full report') -Percent 10
-        $html = & $RunPowercfg @('/batteryreport', '/output', $htmlPath)
-        if ($html.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $htmlPath)) { $failed = $html }
-        else { $result.ReportPath = $htmlPath }
-        Update-AfProgressView -View $view -Lines @('Windows battery report (powercfg): reading the numbers') -Percent 55
-        $xml = & $RunPowercfg @('/batteryreport', '/xml', '/output', $xmlPath)
-        if ($xml.ExitCode -eq 0 -and (Test-Path -LiteralPath $xmlPath)) {
-            try { $batteries = @(ConvertFrom-AfBatteryXml -Xml (Get-Content -LiteralPath $xmlPath -Raw -Encoding UTF8)) }
-            catch { Write-Verbose ('Battery XML: {0}' -f $_.Exception.Message) }
-        }
-        elseif (-not $failed) { $failed = $xml }
+        Update-AfProgressView -View $view -Lines @('Windows battery report (powercfg): reading the numbers') -Percent 30
+        $facts = Read-AfBatteryFacts -RunPowercfg $RunPowercfg -TempFolder $TempFolder
         Update-AfProgressView -View $view -Lines @('Done') -Percent 100
     }
-    finally {
-        Close-AfProgressView -View $view
-        # The XML holds the serial: it is never kept.
-        Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue
-    }
+    finally { Close-AfProgressView -View $view }
 
-    # Serials are hidden in the log too, whatever the screen setting.
+    $batteries = @($facts.Batteries)
+    $failed = $facts.Failed
+    # Serials are hidden on screen and in the log too, whatever the screen setting.
     $redactor.Serials = @(@($redactor.Serials) + @($batteries | ForEach-Object { $_.Serial } | Where-Object { $_ -and $_.Length -gt 3 }) | Sort-Object -Unique | Sort-Object Length -Descending)
     $result.Batteries = $batteries
+    $result.Ok = (-not $failed)
     if ($failed) {
         $line = 'Windows battery report failed: exit code {0}. Windows could not read the battery or write the report.' -f $failed.ExitCode
         Write-Host ('  {0}' -f $line) -ForegroundColor White -BackgroundColor DarkRed
@@ -235,7 +288,7 @@ function Show-AfBatteryReport {
         }
         Write-Host ''
     }
-    if ($batteries.Count -gt 0 -or -not $failed) {
+    else {
         foreach ($l in @(Get-AfBatteryText -Batteries $batteries)) {
             $text = Protect-AfText -Redactor $redactor -Text $l.Text
             if ($l.Color -eq 'Warning') { Write-Host ('  {0}' -f $text) -ForegroundColor Black -BackgroundColor Yellow }
@@ -245,16 +298,19 @@ function Show-AfBatteryReport {
     }
     Write-Host ''
     Write-Host ('  Log: {0}' -f (Protect-AfText -Redactor $redactor -Text $toolLog.Path)) -ForegroundColor DarkGray
-    if (-not $result.ReportPath) { return $result }
+    if ($failed -or $NoOpen) { return $result }
 
-    Write-AfToolLog $toolLog ('Full report: {0}' -f $htmlPath)
-    Write-Host ('  Full report: {0}' -f (Protect-AfText -Redactor $redactor -Text $htmlPath)) -ForegroundColor DarkGray
-    Write-Host '  The full report shows this PC''s name and the battery serial. Check it before you share it.' -ForegroundColor Yellow
-    if ($NoOpen) { return $result }
+    Write-Host ('  {0}' -f $script:AfBatteryFullReportWarning) -ForegroundColor Yellow
     Write-Host ''
-    if ((Read-AfYesNo -Prompt 'Open the full battery report in your web browser?' -ReadKey $ReadKey) -eq $true) {
-        try { & $OpenAction $htmlPath }
-        catch { Write-Host ('  The report did not open: {0}' -f $_.Exception.Message) -ForegroundColor Red }
+    if ((Read-AfYesNo -Prompt 'Make and open the full battery report in your web browser?' -ReadKey $ReadKey) -ne $true) { return $result }
+    $full = New-AfBatteryFullReport -RunPowercfg $RunPowercfg -TempFolder $TempFolder
+    if (-not $full) {
+        Write-Host '  The full report could not be made.' -ForegroundColor Red
+        return $result
     }
+    $result.ReportPath = $full
+    Write-Host ('  Full report (temp folder): {0}' -f (Protect-AfText -Redactor $redactor -Text $full)) -ForegroundColor DarkGray
+    try { & $OpenAction $full }
+    catch { Write-Host ('  The report did not open: {0}' -f $_.Exception.Message) -ForegroundColor Red }
     return $result
 }

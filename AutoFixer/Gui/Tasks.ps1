@@ -205,7 +205,7 @@ function Get-AfGuiBatteryPlan {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [string] $OutputRoot)
 
-    New-AfGuiPlan -Kind 'battery' -Title 'Battery health (read-only)' -What @('Runs Windows'' battery report (powercfg) into this PC''s logs folder and reads the numbers.') -Admin $false -Seconds 6 `
+    New-AfGuiPlan -Kind 'battery' -Title 'Battery health (read-only)' -What @('Reads Windows'' battery report (powercfg) and keeps only safe facts. No report file is kept.') -Admin $false -Seconds 6 `
         -Arguments @{ OutputRoot = $OutputRoot } -Task 'param($A) Show-AfBatteryReport -OutputRoot $A.OutputRoot -NoOpen'
 }
 
@@ -415,8 +415,8 @@ function Get-AfGuiTaskOutcome {
         'battery' {
             if (-not $Result) { return [pscustomobject]@{ Tag = 'WARN'; Text = 'No battery report.' } }
             if ($Result.NoBattery) { return [pscustomobject]@{ Tag = 'INFO'; Text = 'This PC has no battery. Nothing to report.' } }
-            if (-not $Result.ReportPath) { return [pscustomobject]@{ Tag = 'FAIL'; Text = 'Windows'' battery report failed. See Activity for its exit code.' } }
-            return [pscustomobject]@{ Tag = 'OK'; Text = 'Battery report ready. The summary is in Activity.' }
+            if (-not $Result.Ok) { return [pscustomobject]@{ Tag = 'FAIL'; Text = 'Windows'' battery report failed. See Activity for its exit code.' } }
+            return [pscustomobject]@{ Tag = 'OK'; Text = 'Battery summary ready in Activity.' }
         }
         'measure' {
             return [pscustomobject]@{ Tag = 'OK'; Text = ('{0} Disk Cleanup item(s) measured. Tick what to remove on the Clean up page.' -f (ConvertTo-AfGuiArray $Result).Count) }

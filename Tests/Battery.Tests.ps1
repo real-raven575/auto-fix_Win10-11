@@ -152,35 +152,50 @@ Describe 'Show-AfBatteryReport' {
         $script:Opened.Count | Should -Be 0
     }
 
-    It 'saves the report in the PC folder, deletes the XML, hides the serial in the log, and opens on Y' {
-        $p = @{ Root = $script:Root; Temp = $script:Temp; Run = (New-FakePowercfg -Calls $script:Calls -Xml $script:OneBattery); Open = $script:Open }
-        $r = InModuleScope AutoFixer -Parameters $p {
-            param($Root, $Temp, $Run, $Open)
-            Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { @([pscustomobject]@{ Name = 'x' }) } -RunPowercfg $Run -OpenAction $Open -ReadKey { 'Y' } 6>$null
-        }
-        $r.ReportPath | Should -Match 'PC-[A-Z2-9]{6}\\AF-[A-Z2-9]{6}-\d{8}-\d{6}Z-battery\.html$'
-        Test-Path -LiteralPath $r.ReportPath | Should -BeTrue
-        $script:Calls[0] | Should -Match '^/batteryreport /output .+-battery\.html$'
-        $script:Calls[1] | Should -Match '^/batteryreport /xml /output '
-        @(Get-ChildItem -LiteralPath $script:Temp).Count | Should -Be 0
-        $log = Get-ChildItem -LiteralPath (Split-Path $r.ReportPath) -Filter '*-battery.log' | Select-Object -First 1
-        $logText = Get-Content -LiteralPath $log.FullName -Raw
-        $logText | Should -Match 'SMP DELL 7FHHV16'
-        $logText | Should -Not -Match 'SN98765XYZ'
-        $script:Opened[0] | Should -Be $r.ReportPath
-    }
-
-    It 'does not open the report on N' {
+    It 'keeps only safe facts: no report file in the logs, temp emptied, no PC name or serial anywhere' {
         $p = @{ Root = $script:Root; Temp = $script:Temp; Run = (New-FakePowercfg -Calls $script:Calls -Xml $script:OneBattery); Open = $script:Open }
         $out = InModuleScope AutoFixer -Parameters $p {
             param($Root, $Temp, $Run, $Open)
-            Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { 1 } -RunPowercfg $Run -OpenAction $Open -ReadKey { 'N' } 6>&1 | Out-String
+            $r = Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { @([pscustomobject]@{ Name = 'x' }) } -RunPowercfg $Run -OpenAction $Open -ReadKey { 'N' } 6>&1
+            $r
         }
-        $out | Should -Match 'battery serial. Check it before you share it'
+        $r = @($out | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['Ok'] })[0]
+        $screen = ($out | Where-Object { $_ -isnot [pscustomobject] -or -not $_.PSObject.Properties['Ok'] } | Out-String)
+        $r.Ok | Should -BeTrue
+        $r.ReportPath | Should -BeNullOrEmpty
+        $script:Calls.Count | Should -Be 1
+        $script:Calls[0] | Should -Match '^/batteryreport /xml /output .+AF-battery-[0-9a-f]{32}\\battery-report\.xml$'
+        @(Get-ChildItem -LiteralPath $script:Temp -Force).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $script:Root -Recurse -File | Where-Object { $_.Extension -in '.html', '.xml' }).Count | Should -Be 0
+        $log = Get-ChildItem -LiteralPath $script:Root -Recurse -Filter '*-battery.log' | Select-Object -First 1
+        $logText = Get-Content -LiteralPath $log.FullName -Raw
+        $logText | Should -Match 'SMP DELL 7FHHV16'
+        $logText | Should -Match 'Health'
+        foreach ($secret in 'SN98765XYZ', 'TESTPCNAME01') {
+            $logText | Should -Not -Match $secret
+            $screen | Should -Not -Match $secret
+        }
+        $screen | Should -Match 'It is made in your temp folder, never in the logs'
         $script:Opened.Count | Should -Be 0
     }
 
-    It 'reports the exit code when Windows'' tool fails, and opens nothing' {
+    It 'makes the full report only on Y, in the temp folder, and opens it' {
+        $p = @{ Root = $script:Root; Temp = $script:Temp; Run = (New-FakePowercfg -Calls $script:Calls -Xml $script:OneBattery); Open = $script:Open }
+        $r = InModuleScope AutoFixer -Parameters $p {
+            param($Root, $Temp, $Run, $Open)
+            Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { 1 } -RunPowercfg $Run -OpenAction $Open -ReadKey { 'Y' } 6>$null
+        }
+        $script:Calls.Count | Should -Be 2
+        $script:Calls[1] | Should -Match '^/batteryreport /output .+\\battery-report\.html$'
+        $r.ReportPath | Should -BeLike ('{0}*' -f $script:Temp)
+        Test-Path -LiteralPath $r.ReportPath | Should -BeTrue
+        $script:Opened[0] | Should -Be $r.ReportPath
+        @(Get-ChildItem -LiteralPath $script:Root -Recurse -Filter '*.html').Count | Should -Be 0
+        $log = Get-ChildItem -LiteralPath $script:Root -Recurse -Filter '*-battery.log' | Select-Object -First 1
+        Get-Content -LiteralPath $log.FullName -Raw | Should -Not -Match 'battery-report\.html'
+    }
+
+    It 'reports the exit code when Windows'' tool fails, leaves no temp files, and opens nothing' {
         $p = @{ Root = $script:Root; Temp = $script:Temp; Run = (New-FakePowercfg -Calls $script:Calls -Xml $script:OneBattery -HtmlExit 1 -XmlExit 1); Open = $script:Open }
         $out = InModuleScope AutoFixer -Parameters $p {
             param($Root, $Temp, $Run, $Open)
@@ -188,6 +203,8 @@ Describe 'Show-AfBatteryReport' {
         }
         $out | Should -Match 'Windows battery report failed: exit code 1'
         $out | Should -Match 'Unable to perform operation'
+        $script:Calls.Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath $script:Temp -Force).Count | Should -Be 0
         $script:Opened.Count | Should -Be 0
     }
 
@@ -198,7 +215,20 @@ Describe 'Show-AfBatteryReport' {
             Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { throw 'WMI broken' } -RunPowercfg $Run -OpenAction $Open -ReadKey { 'N' } 6>&1 | Out-String
         }
         $out | Should -Match 'SMP DELL 7FHHV16'
-        $script:Calls.Count | Should -Be 2
+        $script:Calls.Count | Should -Be 1
+    }
+}
+
+Describe 'Read-AfBatteryFacts' {
+    It 'deletes its temp folder even when reading the XML throws' {
+        $temp = Join-Path $TestDrive ('facts-{0}' -f [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $temp -Force
+        $calls = [System.Collections.ArrayList]::new()
+        $p = @{ Temp = $temp; Run = (New-FakePowercfg -Calls $calls -Xml 'not xml at all <') }
+        $f = InModuleScope AutoFixer -Parameters $p { param($Temp, $Run) Read-AfBatteryFacts -RunPowercfg $Run -TempFolder $Temp }
+        @($f.Batteries).Count | Should -Be 0
+        $f.Failed | Should -BeNullOrEmpty
+        @(Get-ChildItem -LiteralPath $temp -Force).Count | Should -Be 0
     }
 }
 
@@ -235,13 +265,13 @@ Describe 'Battery health in the window' {
 
     It 'says what happened: report ready, no battery, or failed' {
         InModuleScope AutoFixer {
-            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ ReportPath = 'x.html'; NoBattery = $false })).Tag | Should -Be 'OK'
-            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ ReportPath = $null; NoBattery = $true })).Text | Should -Match 'no battery'
-            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ ReportPath = $null; NoBattery = $false })).Tag | Should -Be 'FAIL'
+            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ Ok = $true; ReportPath = $null; NoBattery = $false })).Tag | Should -Be 'OK'
+            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ Ok = $false; ReportPath = $null; NoBattery = $true })).Text | Should -Match 'no battery'
+            (Get-AfGuiTaskOutcome -Kind 'battery' -Result ([pscustomobject]@{ Ok = $false; ReportPath = $null; NoBattery = $false })).Tag | Should -Be 'FAIL'
         }
     }
 
-    It 'skips the Y/N question with -NoOpen and returns the report path' {
+    It 'skips the Y/N question with -NoOpen, makes no full report and keeps no file' {
         $calls = [System.Collections.ArrayList]::new()
         $temp = Join-Path $TestDrive 'gui-temp'
         $null = New-Item -ItemType Directory -Path $temp -Force
@@ -250,7 +280,10 @@ Describe 'Battery health in the window' {
             param($Root, $Temp, $Run)
             Show-AfBatteryReport -OutputRoot $Root -TempFolder $Temp -GetBatteries { 1 } -RunPowercfg $Run -NoOpen -ReadKey { throw 'asked a question' } 6>$null
         }
-        $r.ReportPath | Should -Match '-battery\.html$'
+        $r.Ok | Should -BeTrue
+        $r.ReportPath | Should -BeNullOrEmpty
         $r.NoBattery | Should -BeFalse
+        $calls.Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath $temp -Force).Count | Should -Be 0
     }
 }

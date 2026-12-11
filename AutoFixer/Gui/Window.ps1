@@ -1224,13 +1224,17 @@ function Update-AfGuiTask {
     if ($kind -like 'print*') { $State.TaskBackPage = 'PagePrinters' }
     if ($kind -eq 'battery') {
         $State.TaskBackPage = 'PageHome'
-        if ($result -and $result.ReportPath -and -not $errorText) {
-            # Same question as the console. The report stays on this PC.
-            $open = Show-AfGuiQuestion -Window $Window -Text 'Open the full battery report in your web browser?
+        if ($result -and $result.Ok -and -not $errorText) {
+            # Same question as the console. Made only on request, in the temp folder, never in the logs.
+            $open = Show-AfGuiQuestion -Window $Window -Text ('Make and open the full battery report in your web browser?
 
-It shows this PC''s name and the battery serial. Check it before you share it.' -Icon 'Question'
+{0}' -f $script:AfBatteryFullReportWarning) -Icon 'Question'
             if ($open) {
-                try { Invoke-Item -LiteralPath $result.ReportPath }
+                try {
+                    $full = New-AfBatteryFullReport -RunPowercfg { param($Arguments) Invoke-AfPowercfg -Arguments $Arguments }
+                    if ($full) { Invoke-Item -LiteralPath $full }
+                    else { Add-AfGuiTaskLine -Ui $Ui -Tag 'FAIL' -Text 'The full report could not be made.' }
+                }
                 catch { Add-AfGuiTaskLine -Ui $Ui -Tag 'FAIL' -Text ('The report did not open: {0}' -f $_.Exception.Message) }
             }
         }
