@@ -236,7 +236,7 @@ Describe 'Office and Outlook menu' {
         $calls = [System.Collections.ArrayList]::new()
         $path = Join-Path $TestDrive 'settings-office.json'
         $office = { param($S) $null = $calls.Add('office') }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath $path -OutputRoot (Join-Path $TestDrive 'Runs-menu') -ScanAction { } -OfficeAction $office -ReadKey (New-KeyReader 'Enter', 'o', '5', 'q', 'y') 6>$null
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath $path -OutputRoot (Join-Path $TestDrive 'Runs-menu') -ScanAction { } -OfficeAction $office -ReadKey (New-KeyReader 'Enter', 'o', '5', 'q', 'y') 6>$null
         $calls | Should -Be @('office', 'office')
 
         $calls.Clear()
