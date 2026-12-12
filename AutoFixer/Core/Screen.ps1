@@ -338,7 +338,7 @@ function Add-AfBannerArea {
     <#
     .SYNOPSIS
         Rows 1-4: the banner with the mode badge, then the strip with administrator
-        rights, the Online switch and redaction. Branded adds the icon on the left.
+        rights, the Online switch and the two sensitive-data switches. Branded adds the icon on the left.
     #>
     [CmdletBinding()]
     param(
@@ -347,7 +347,8 @@ function Add-AfBannerArea {
         [string] $Style = 'Branded',
         [bool] $IsAdmin,
         [bool] $Online,
-        [bool] $Redacted = $true
+        [bool] $Redacted = $true,
+        [bool] $ReportsRedacted = $true
     )
 
     $g = $script:AfGlyph
@@ -378,29 +379,29 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
-    $parts = @(
-        @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = @('OFF', 'ON')[[int]$Redacted]; Warn = -not $Redacted }
-    )
+    $parts = @(@{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Color = @('White', 'Yellow')[[int]$Online] })
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted))) {
+        $parts += @{ Name = ('{0}: ' -f $switch.Short); Value = $switch.Value; Color = $switch.Color }
+    }
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
         $col += 3
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Name -Fg 'Gray'
         $col += $part.Name.Length
-        $color = 'White'
-        if ($part.Warn) { $color = 'Yellow' }
-        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $color
+        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $part.Color
         $col += $part.Value.Length
     }
 }
 
 function Add-AfFooter {
     # Row 22 is a line; row 23 lists the keys. -EscapeLabel is what Esc does here.
+    # -Legend (what the [ADMIN] and [CHG] tags mean) sits in the line, like a box title.
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [hashtable] $Screen, [string] $EscapeLabel, [string] $Frame = 'DarkCyan', [string] $Accent = 'Cyan')
+    param([Parameter(Mandatory)] [hashtable] $Screen, [string] $EscapeLabel, [string] $Frame = 'DarkCyan', [string] $Accent = 'Cyan', [string] $Legend)
 
     $g = $script:AfGlyph
     Set-AfText -Screen $Screen -Row 22 -Col 2 -Text ([string]$g.H * 78) -Fg $Frame
+    if ($Legend -and $Legend.Length -le 74) { Set-AfText -Screen $Screen -Row 22 -Col 4 -Text (' {0} ' -f $Legend) -Fg 'Gray' }
     $keys = @(@(('[{0}{1}]' -f $g.Up, $g.Down), 'Move'), @('[Enter]', 'Select'), @('[1-9]', 'Pick'))
     # On the main menu Esc quits, which [Q] already says.
     if ($EscapeLabel -and $EscapeLabel -ne 'Quit') { $keys += , @('[Esc]', $EscapeLabel) }
@@ -503,13 +504,14 @@ function Get-AfUiState {
     [CmdletBinding()]
     param()
 
-    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true }
+    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true; ReportsRedacted = $true }
     $ui = $script:AfUi
     if ($ui) {
         $state.IsAdmin = [bool]$ui.IsAdmin
         if ($ui.Settings) {
             $state.Online = [bool]$ui.Settings.Online
             $state.Redacted = -not [bool]$ui.Settings.ShowSensitive
+            $state.ReportsRedacted = -not [bool]$ui.Settings.SaveSensitive
         }
     }
     return $state
@@ -523,7 +525,7 @@ function Show-AfWorkTop {
 
     $state = Get-AfUiState
     $screen = New-AfScreen
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Write-AfScreen -Screen $screen -Display $Display -WorkTop
 }
 
@@ -577,6 +579,23 @@ function Show-AfSplash {
     catch { Write-Verbose 'No keyboard to wait for.' }
 }
 
+function Get-AfTagLegend {
+    <#
+    .SYNOPSIS
+        One line that explains the [ADMIN] and [CHG] tags, naming only the tags the
+        menu's items show. Empty when no item has a tag.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object[]] $Items)
+
+    $tags = (@($Items | ForEach-Object { [string]$_.Tags }) -join ' ')
+    $parts = @()
+    if ($tags -match '\[ADMIN\]') { $parts += '[ADMIN] needs administrator rights' }
+    if ($tags -match '\[CHG\]') { $parts += '[CHG] changes this PC (asks first)' }
+    return ($parts -join '   ')
+}
+
 function New-AfMenuScreen {
     <#
     .SYNOPSIS
@@ -606,7 +625,7 @@ function New-AfMenuScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
 
     $right = $BoxRight
     if ($ItemInfo) { $right = 51 }
@@ -645,6 +664,13 @@ function New-AfMenuScreen {
             Set-AfText -Screen $screen -Row $row -Col $col -Text $label -Fg $color
             $length = $label.Length
         }
+        if ($null -ne $Items[$i].Switch) {
+            # An on/off switch: OFF in green (safe), ON in red.
+            $value = @('OFF', 'ON')[[int][bool]$Items[$i].Switch]
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length) -Text ': ' -Fg $color
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length + 2) -Text $value -Fg (@('Green', 'Red')[[int][bool]$Items[$i].Switch])
+            $length += 2 + $value.Length
+        }
         if ($Items[$i].Tags) { Set-AfText -Screen $screen -Row $row -Col ($col + $length + 3) -Text $Items[$i].Tags -Fg 'DarkGray' }
         $row++
         if ($Items[$i].Divider -and $row -lt $bottom) { Add-AfDivider -Screen $screen -Row $row -Left 2 -Right $right -Frame $theme.Frame; $row++ }
@@ -674,7 +700,7 @@ function New-AfMenuScreen {
         Clear-AfArea -Screen $screen -Top 8 -Left 59 -Bottom 16 -Right 76
         Add-AfPixelArt -Screen $screen -Pixels $script:AfWrenchArt -Row 8 -Col 59
     }
-    Add-AfFooter -Screen $screen -EscapeLabel $EscapeLabel -Frame $theme.Frame -Accent $theme.Accent
+    Add-AfFooter -Screen $screen -EscapeLabel $EscapeLabel -Frame $theme.Frame -Accent $theme.Accent -Legend (Get-AfTagLegend -Items $Items)
     if ($Display.Style -eq 'Branded' -and $Display.Tile) {
         $spots = $script:AfFaceSpots[$Kind]
         if ($Kind -eq 'Main' -and $Mode -eq 'Technician') { $spots = $script:AfFaceSpots.Technician }

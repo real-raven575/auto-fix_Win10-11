@@ -63,11 +63,10 @@ function Invoke-Scan([bool] $ShowOnScreen, [bool] $SaveUnredacted, [int] $ScanDa
 
     Write-Host ''
     Write-Host '  Auto-Fixer - scan only, nothing will be changed' -ForegroundColor Cyan
-    $screenState = 'redacted'
-    if ($ShowOnScreen) { $screenState = 'SHOWN on screen' }
-    $fileState = 'redacted'
-    if ($SaveUnredacted) { $fileState = 'NOT redacted' }
-    Write-Host ('  Sensitive data: {0}; saved reports: {1}' -f $screenState, $fileState) -ForegroundColor DarkGray
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive $ShowOnScreen -SaveSensitive $SaveUnredacted)) {
+        Write-Host ('  {0}: ' -f $switch.Name) -ForegroundColor DarkGray -NoNewline
+        Write-Host $switch.Value -ForegroundColor $switch.Color
+    }
     Write-Host ''
 
     $result = Invoke-AutoFixerScan -Days $ScanDays -Redactor $redactor
@@ -105,7 +104,7 @@ if ($Gui) {
     try { Start-AfGui -SettingsPath $SettingsPath -OutputRoot $OutputRoot -Days $Days -Plain:$Plain }
     catch {
         # AutoFix-GUI.bat hides this console, so say it in a message box too.
-        $message = 'The Auto-Fixer window could not open: {0}' -f $_.Exception.Message
+        $message = 'The Auto-Fixer window stopped with an error: {0}' -f $_.Exception.Message
         Write-Host ('  {0}' -f $message) -ForegroundColor Yellow
         try {
             Add-Type -AssemblyName PresentationFramework
@@ -123,9 +122,13 @@ try { $interactive = -not [Console]::IsInputRedirected } catch { $interactive = 
 
 if ($NoMenu -or -not $interactive) {
     $includeSensitive = $false
-    if ($SaveSensitive) {
+    if ($SaveSensitive -and -not $interactive) {
+        # No one at the keyboard can answer "Are you sure?" (remote or scheduled runs), so never save real values.
+        Write-Host '  -SaveSensitive needs a person at the keyboard. Saved reports hide sensitive data.' -ForegroundColor Yellow
+    }
+    elseif ($SaveSensitive) {
         $includeSensitive = Confirm-AfSaveSensitive
-        if (-not $includeSensitive) { Write-Host '  Keeping redaction on for saved reports.' -ForegroundColor Yellow }
+        if (-not $includeSensitive) { Write-Host '  Saved reports hide sensitive data.' -ForegroundColor Yellow }
     }
     Invoke-Scan -ShowOnScreen $ShowSensitive.IsPresent -SaveUnredacted $includeSensitive -ScanDays $Days -ReportRoot $OutputRoot -OpenReport $Open.IsPresent
     return
