@@ -148,6 +148,50 @@ function Enable-AfVirtualTerminal {
     catch { return $false }
 }
 
+function Get-AfWindowSizePlan {
+    # The window size for the menu: the 80x25 screen plus one row for the cursor.
+    # Returns $null when nothing should change. Never asks for less than 80x25,
+    # and keeps a tall buffer so long SFC and DISM output can still be scrolled back.
+    [CmdletBinding()]
+    param(
+        [int] $Width,
+        [int] $Height,
+        [int] $BufferWidth,
+        [int] $BufferHeight,
+        [int] $MaxWidth,
+        [int] $MaxHeight
+    )
+
+    $wantWidth = 80
+    $wantHeight = 26
+    # The screen cannot show 80x25 at all: leave the window alone (the text look takes over).
+    if ($MaxWidth -lt 80 -or $MaxHeight -lt 25) { return $null }
+    if ($MaxHeight -lt $wantHeight) { $wantHeight = $MaxHeight }
+    $newBufferHeight = [Math]::Max($BufferHeight, 3000)
+    if ($Width -eq $wantWidth -and $Height -eq $wantHeight -and $BufferWidth -eq $wantWidth -and $BufferHeight -ge 3000) { return $null }
+    return [pscustomobject]@{ Width = $wantWidth; Height = $wantHeight; BufferWidth = $wantWidth; BufferHeight = $newBufferHeight }
+}
+
+function Set-AfConsoleSize {
+    # Sizes the console window to fit the menu. Windows Terminal ignores this, so any
+    # failure is quiet: the window keeps its own size and the menu still works.
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $ui = $Host.UI.RawUI
+        $plan = Get-AfWindowSizePlan -Width $ui.WindowSize.Width -Height $ui.WindowSize.Height -BufferWidth $ui.BufferSize.Width -BufferHeight $ui.BufferSize.Height -MaxWidth $ui.MaxPhysicalWindowSize.Width -MaxHeight $ui.MaxPhysicalWindowSize.Height
+        if (-not $plan -or -not $PSCmdlet.ShouldProcess('console window', ('size {0}x{1}' -f $plan.Width, $plan.Height))) { return }
+        $window = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.Width, $plan.Height
+        $buffer = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.BufferWidth, $plan.BufferHeight
+        # The buffer must always be at least as wide and tall as the window, so the order matters.
+        if ($ui.BufferSize.Width -lt $plan.Width) { $ui.BufferSize = $buffer; $ui.WindowSize = $window }
+        else { $ui.WindowSize = $window; $ui.BufferSize = $buffer }
+    }
+    catch { Write-Verbose ('Window size left as it was: {0}' -f $_.Exception.Message) }
+}
+
 function Get-AfConsoleFacts {
     # What the console in front of the user can do right now.
     [CmdletBinding()]
