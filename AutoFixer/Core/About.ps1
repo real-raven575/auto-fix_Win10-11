@@ -217,7 +217,7 @@ function Show-AfPagedLines {
 }
 
 function Invoke-AfAboutMenu {
-    # Main menu item 8. Sets $script:AfQuitRequested when the user quits from here.
+    # Main menu (A)bout. Sets $script:AfQuitRequested when the user quits from here.
     [CmdletBinding()]
     param(
         [string] $Mode = 'Standard',
