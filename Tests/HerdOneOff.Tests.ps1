@@ -151,6 +151,23 @@ Describe 'HERD one-off template: RESULT block and masking' {
         $lines[2] | Should -Be 'FAILED: C - exit 5 (access denied)'
         $lines[3] | Should -Be 'Log: C:\ProgramData\AutoFixer\OneOff\x.log'
     }
+
+    It 'wraps the result in the one Herd copy-back pair (HQ-0466)' {
+        $m = Get-HerdCopyMarkers
+        $m.Count | Should -Be 2
+        $monkey = [char]::ConvertFromUtf32(0x1F412)
+        $rule = ([string][char]0x2501) * 5
+        $m[0] | Should -Be ('{0} {1} COPY FROM HERE TO CLAUDE {1}' -f $monkey, $rule)
+        $m[1] | Should -Be ('{0} {1} END OF COPY {1}' -f $monkey, $rule)
+    }
+
+    It 'puts a NEXT STEP box after the copy-back block, worded for failures' {
+        (Get-HerdNextStepLines -Failed 0)[0] | Should -Match 'All steps finished'
+        (Get-HerdNextStepLines -Failed 2)[0] | Should -Match 'Copy everything between'
+        $src = Get-Content -Raw -LiteralPath $script:Template
+        $src.IndexOf('$markers[1]') | Should -BeLessThan $src.IndexOf("-Title 'Next step'")
+        $src | Should -Not -Match "-Title 'Result'"
+    }
 }
 
 Describe 'Shared lint script' {
