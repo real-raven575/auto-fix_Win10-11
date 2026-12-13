@@ -30,4 +30,5 @@ Export-ModuleMember -Function @(
     'Start-AfGui'
     'Test-AfGuiLoad'
     'Test-AfGuiSession'
+    'Set-AfConsoleSize'
 )
