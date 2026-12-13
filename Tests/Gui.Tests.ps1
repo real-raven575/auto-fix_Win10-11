@@ -594,3 +594,19 @@ Describe 'Restore-AfGuiWindow' {
         }
     }
 }
+
+Describe 'Scan bar in the window (gate 13)' {
+    It 'fills 0 to 90% with the checks, then keeps moving toward 99% while the report is made' {
+        InModuleScope AutoFixer {
+            Get-AfGuiScanPercent -CheckPercent 0 | Should -Be 0
+            Get-AfGuiScanPercent -CheckPercent 50 | Should -Be 45
+            Get-AfGuiScanPercent -CheckPercent 100 | Should -Be 90
+            Get-AfGuiScanPercent -SavingSeconds 0 | Should -Be 90
+            $at10 = Get-AfGuiScanPercent -SavingSeconds 10
+            $at40 = Get-AfGuiScanPercent -SavingSeconds 40
+            $at10 | Should -BeGreaterThan 90
+            $at40 | Should -BeGreaterThan $at10
+            Get-AfGuiScanPercent -SavingSeconds 600 | Should -BeLessOrEqual 99
+        }
+    }
+}

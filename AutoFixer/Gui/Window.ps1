@@ -821,6 +821,7 @@ function Start-AfGuiScan {
     [void]$ps.AddArgument($reportStyle)
     $State.Scan = @{ PowerShell = $ps; Sync = $sync; Handle = $ps.BeginInvoke() }
     $State.SavingShown = $false
+    $State.ChecksDone = $false
 
     $Ui.ScanActivity.Items.Clear()
     $Ui.FindingsHost.Children.Clear()
@@ -838,6 +839,22 @@ function Start-AfGuiScan {
     $State.ScanTimer.Start()
 }
 
+function Get-AfGuiScanPercent {
+    <#
+    .SYNOPSIS
+        The window's scan bar. The checks fill 0 to 90%. After them, working out the
+        findings and saving the report (often 30 to 50 s) creeps from 90 toward 99%
+        with the seconds spent, so the bar never sits still at 100% (gate 13,
+        PROGRESS RULE). 100% is shown only when the report is saved.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([double] $CheckPercent = 0, [double] $SavingSeconds = -1)
+
+    if ($SavingSeconds -lt 0) { return [int][math]::Floor(0.9 * [math]::Max(0.0, [math]::Min(100.0, $CheckPercent))) }
+    return [int](90 + [math]::Floor(9 * (1 - [math]::Exp(-$SavingSeconds / 20))))
+}
+
 function Update-AfGuiScan {
     # Runs on the window's timer: shows queued progress, then the result.
     [CmdletBinding()]
@@ -847,9 +864,11 @@ function Update-AfGuiScan {
     if (-not $scan) { $State.ScanTimer.Stop(); return }
     $e = $null
     while ($scan.Sync.Events.TryDequeue([ref]$e)) {
-        $Ui.ScanBar.Value = [double]$e.Percent
-        $Ui.ScanPercent.Text = ('{0}%' -f $e.Percent)
-        $Window.TaskbarItemInfo.ProgressValue = [double]$e.Percent / 100
+        $percent = Get-AfGuiScanPercent -CheckPercent ([double]$e.Percent)
+        if ($e.Type -ne 'StepStarted' -and $e.Index + 1 -eq $e.Total) { $State.ChecksDone = $true; $percent = 90 }
+        $Ui.ScanBar.Value = $percent
+        $Ui.ScanPercent.Text = ('{0}%' -f $percent)
+        $Window.TaskbarItemInfo.ProgressValue = $percent / 100
         if ($e.Type -eq 'StepStarted') {
             $Ui.ScanStep.Text = ('Step {0} of {1}: {2}' -f ($e.Index + 1), $e.Total, $e.Step)
             if ($null -ne $e.SecondsLeft) { $Ui.ScanTime.Text = ('About {0} s left' -f [int]$e.SecondsLeft) }
@@ -862,11 +881,20 @@ function Update-AfGuiScan {
         }
     }
     if (-not $scan.Sync.Done) {
-        if (($scan.Sync.Saving -or $Ui.ScanBar.Value -ge 100) -and -not $State.SavingShown) {
+        if (($scan.Sync.Saving -or $State.ChecksDone) -and -not $State.SavingShown) {
             # The last check is done; the findings analysis and the report still take a while.
             $State.SavingShown = $true
+            $State.SavingStart = [DateTime]::UtcNow
             $Ui.ScanStep.Text = 'All checks done. Working out the findings and saving the report. This can take up to a minute.'
-            $Ui.ScanTime.Text = ''
+        }
+        if ($State.SavingShown) {
+            # Keep the bar and the seconds moving on every tick while the report is made.
+            $seconds = ([DateTime]::UtcNow - $State.SavingStart).TotalSeconds
+            $percent = Get-AfGuiScanPercent -SavingSeconds $seconds
+            $Ui.ScanBar.Value = $percent
+            $Ui.ScanPercent.Text = ('{0}%' -f $percent)
+            $Window.TaskbarItemInfo.ProgressValue = $percent / 100
+            $Ui.ScanTime.Text = ('{0} s so far' -f [int]$seconds)
         }
         return
     }

@@ -29,6 +29,18 @@ Describe 'AutoFix.bat launcher' {
         $text | Should -Match 'if defined AUTOFIX_CI set "ARGS=-NoMenu"'
     }
 
+    It 'keeps -Plain and NO_COLOR through the administrator prompt (gate 10)' {
+        $text = Get-Content -Raw -LiteralPath $script:Path
+        $text | Should -Match ([regex]::Escape('if /i "%~1"=="-Plain" set "AF_PLAIN=1"'))
+        $text | Should -Match ([regex]::Escape('if defined AF_PLAIN set "AF_PASS=%AF_PASS% -Plain"'))
+        $text | Should -Match ([regex]::Escape('if defined NO_COLOR set "AF_PASS=%AF_PASS% --no-color"'))
+        $text | Should -Match ([regex]::Escape('if /i "%~1"=="--no-color" set "NO_COLOR=1"'))
+        $text | Should -Match ([regex]::Escape('-ArgumentList $env:AF_PASS -Verb RunAs'))
+        $text | Should -Match ([regex]::Escape('if defined AF_PLAIN set "ARGS=%ARGS% -Plain"'))
+        # The options are read before the admin check, so the elevated copy sees them too.
+        $text.IndexOf(':argsdone') | Should -BeLessThan $text.IndexOf('fltmc.exe')
+    }
+
     It 'waits for a key before the admin prompt, except in CI' {
         $text = Get-Content -Raw -LiteralPath $script:Path
         $pause = $text.IndexOf('Press any key to continue. Windows will then ask for administrator rights.')
