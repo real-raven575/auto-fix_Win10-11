@@ -390,3 +390,29 @@ Describe 'Set-AfConsoleSize' {
         { Set-AfConsoleSize -WhatIf } | Should -Not -Throw
     }
 }
+
+Describe 'Fixed colours in Windows PowerShell (gate 11)' {
+    It 'draws every colour as exact RGB, so a changed console palette cannot recolour the art' {
+        InModuleScope AutoFixer {
+            foreach ($name in $script:AfSgrFg.Keys) {
+                $script:AfSgrFg[$name] | Should -Match '^38;2;\d+;\d+;\d+$'
+                $script:AfSgrBg[$name] | Should -Match '^48;2;\d+;\d+;\d+$'
+            }
+            $script:AfSgrBg['Black'] | Should -Be '48;2;0;0;0'
+            # The two slots Windows PowerShell's shortcut changes keep their true colours.
+            $script:AfSgrFg['DarkYellow'] | Should -Be '38;2;193;156;0'
+            $script:AfSgrFg['DarkMagenta'] | Should -Be '38;2;136;23;152'
+        }
+    }
+
+    It 'leaves the console colours alone in tests and puts them back when the menu closes' {
+        InModuleScope AutoFixer {
+            $script:AfUi = @{ UsedVt = $false }
+            $display = [pscustomobject]@{ Style = 'Branded'; Color = 'Vt'; Tile = $true; Reason = '' }
+            Set-AfBlackConsole -Display $display -ConsoleFacts @{ Width = 80 }
+            $script:AfUi.ContainsKey('SavedColors') | Should -BeFalse
+            { Exit-AfScreen } | Should -Not -Throw
+            $script:AfUi | Should -BeNullOrEmpty
+        }
+    }
+}

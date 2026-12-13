@@ -78,12 +78,23 @@ $script:AfSgr = @{
     Black = 30; DarkRed = 31; DarkGreen = 32; DarkYellow = 33; DarkBlue = 34; DarkMagenta = 35; DarkCyan = 36; Gray = 37
     DarkGray = 90; Red = 91; Green = 92; Yellow = 93; Blue = 94; Magenta = 95; Cyan = 96; White = 97
 }
+# Fixed RGB for each colour name (the Windows Terminal "Campbell" values, with pure
+# black). Windows PowerShell's own shortcut changes two palette slots (DarkMagenta is
+# its blue background, DarkYellow its off-white text), which turned Wrench and the
+# frame the wrong colours (gate 11). Exact RGB looks the same in every console.
+$script:AfRgb = @{
+    Black = '0;0;0'; DarkBlue = '0;55;218'; DarkGreen = '19;161;14'; DarkCyan = '58;150;221'
+    DarkRed = '197;15;31'; DarkMagenta = '136;23;152'; DarkYellow = '193;156;0'; Gray = '204;204;204'
+    DarkGray = '118;118;118'; Blue = '59;120;255'; Green = '22;198;12'; Cyan = '97;214;214'
+    Red = '231;72;86'; Magenta = '180;0;158'; Yellow = '249;241;165'; White = '242;242;242'
+    Orange = '240;136;42'
+}
 # Foreground and background codes by colour name, looked up once per cell.
-$script:AfSgrFg = @{ Orange = '38;2;240;136;42' }
-$script:AfSgrBg = @{ Orange = '48;2;240;136;42' }
-foreach ($name in $script:AfSgr.Keys) {
-    $script:AfSgrFg[$name] = [string]$script:AfSgr[$name]
-    $script:AfSgrBg[$name] = [string]($script:AfSgr[$name] + 10)
+$script:AfSgrFg = @{}
+$script:AfSgrBg = @{}
+foreach ($name in $script:AfRgb.Keys) {
+    $script:AfSgrFg[$name] = '38;2;' + $script:AfRgb[$name]
+    $script:AfSgrBg[$name] = '48;2;' + $script:AfRgb[$name]
 }
 
 function Get-AfDisplayStyle {
@@ -531,10 +542,10 @@ function ConvertTo-AfVtText {
             [void]$sb.Append($chRow[$c])
         }
         # Column 80 and anything wider stay empty, on black.
-        [void]$sb.Append("$e[0;37;40m$e[K")
+        [void]$sb.Append("$e[0;38;2;204;204;204;48;2;0;0;0m$e[K")
     }
     # Erase everything below, on black: an old menu, or rows past 25 in a tall window.
-    [void]$sb.Append("$e[$($LastRow + 1);1H$e[0;37;40m$e[J$e[0m")
+    [void]$sb.Append("$e[$($LastRow + 1);1H$e[0;38;2;204;204;204;48;2;0;0;0m$e[J$e[0m")
     if ($WorkTop) { [void]$sb.Append("$e[6;1H$e[?25h") }
     else { [void]$sb.Append("$e[25;1H") }
     return $sb.ToString()
@@ -779,6 +790,30 @@ function New-AfMenuScreen {
     return $screen
 }
 
+function Set-AfBlackConsole {
+    <#
+    .SYNOPSIS
+        While the menu runs, questions, warnings and Y/N lines are written on black,
+        not on Windows PowerShell's blue (its DarkMagenta slot), so their colours read
+        the same as in the screens (gate 11). Exit-AfScreen puts the old colours back.
+        Only for a real console drawn in colour; tests pass ConsoleFacts and skip it.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [pscustomobject] $Display, [hashtable] $ConsoleFacts)
+
+    if ($ConsoleFacts -or $Display.Color -eq 'None' -or -not $script:AfUi) { return }
+    try {
+        $raw = $Host.UI.RawUI
+        if ($raw.BackgroundColor -eq 'Black') { return }
+        if ($PSCmdlet.ShouldProcess('console', 'Use a black background')) {
+            $script:AfUi.SavedColors = @{ Back = $raw.BackgroundColor; Fore = $raw.ForegroundColor }
+            $raw.BackgroundColor = 'Black'
+            $raw.ForegroundColor = 'Gray'
+        }
+    }
+    catch { Write-Verbose ('No console colours: {0}' -f $_.Exception.Message) }
+}
+
 function Exit-AfScreen {
     # Leaves the console as it was found: default colours and a visible cursor.
     [CmdletBinding()]
@@ -787,6 +822,13 @@ function Exit-AfScreen {
     if ($script:AfUi -and $script:AfUi.UsedVt) {
         $e = [char]27
         Write-Host "$e[0m$e[?25h$e[2J$e[H" -NoNewline
+    }
+    if ($script:AfUi -and $script:AfUi.SavedColors) {
+        try {
+            $Host.UI.RawUI.BackgroundColor = $script:AfUi.SavedColors.Back
+            $Host.UI.RawUI.ForegroundColor = $script:AfUi.SavedColors.Fore
+        }
+        catch { Write-Verbose ('No console colours: {0}' -f $_.Exception.Message) }
     }
     $script:AfUi = $null
 }

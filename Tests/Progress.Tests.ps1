@@ -105,8 +105,9 @@ Describe 'ConvertTo-AfPanelText' {
             $plain[0] | Should -Be ' '
             $e = [char]27
             $vt = ConvertTo-AfPanelText -Row $rows[1] -Vt
-            $vt | Should -Match ([regex]::Escape("$e[0;30;102m"))
-            $vt | Should -Match ([regex]::Escape("$e[0;97;100m"))
+            # Done cells Black on Green, the rest White on DarkGray, as exact RGB (gate 11).
+            $vt | Should -Match ([regex]::Escape("$e[0;38;2;0;0;0;48;2;22;198;12m"))
+            $vt | Should -Match ([regex]::Escape("$e[0;38;2;242;242;242;48;2;118;118;118m"))
             $vt.EndsWith("$e[0m$e[K") | Should -BeTrue
         }
     }

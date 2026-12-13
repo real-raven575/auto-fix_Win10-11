@@ -523,6 +523,7 @@ function Invoke-AfMainMenu {
         $settings = Read-AfSettings -Path $SettingsPath
         $script:AfUi.Settings = $settings
         $display = Get-AfDisplay
+        Set-AfBlackConsole -Display $display -ConsoleFacts $ConsoleFacts
         if ($display.Style -ne 'Ascii' -and -not $ConsoleFacts) {
             $splashMode = 'Standard'
             if ($settings) { $splashMode = $settings.Mode }
