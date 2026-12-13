@@ -110,7 +110,7 @@ function New-AfCheckListScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Add-AfBox -Screen $screen -Top 6 -Left 2 -Bottom 21 -Right 79 -Title $Title -Frame $theme.Frame -Accent $theme.Accent
 
     if ($Info -and $Info[0]) {

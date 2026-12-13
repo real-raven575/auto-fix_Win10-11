@@ -118,10 +118,18 @@ function Select-AfMenuItem {
                 if ($at -ge 0 -and $at -lt $label.Length - 1) {
                     Write-Host $label.Substring(0, $at) -ForegroundColor $color -NoNewline
                     Write-Host ('({0})' -f $label[$at + 1]) -ForegroundColor Yellow -NoNewline
-                    Write-Host $label.Substring($at + 2) -ForegroundColor $color
+                    Write-Host $label.Substring($at + 2) -ForegroundColor $color -NoNewline
                 }
-                else { Write-Host $label -ForegroundColor $color }
+                else { Write-Host $label -ForegroundColor $color -NoNewline }
+                if ($null -ne $Items[$i].Switch) {
+                    Write-Host ': ' -ForegroundColor $color -NoNewline
+                    $on = [int][bool]$Items[$i].Switch
+                    Write-Host (@('OFF', 'ON')[$on]) -ForegroundColor (@('Green', 'Red')[$on]) -NoNewline
+                }
+                Write-Host ''
             }
+            $legend = Get-AfTagLegend -Items $Items
+            if ($legend) { Write-Host ('  {0}' -f $legend) -ForegroundColor DarkGray }
             $hint = '  Use the arrow keys and Enter, or press the number or the (letter).'
             if ($EscapeKey) { $hint += ' Esc = {0}.' -f $escapeLabel }
             if ($script:AfLogKey) { $hint += ' X = logs folder.' }
@@ -179,6 +187,21 @@ function Confirm-AfOnline {
     Write-Host '    Windows Update (Microsoft): DISM RestoreHealth downloads clean system files.' -ForegroundColor Yellow
     Write-Host '  Auto-Fixer never sends your data anywhere.' -ForegroundColor Yellow
     return ((Read-AfYesNo -Prompt 'Turn it on?' -ReadKey $ReadKey) -eq $true)
+}
+
+function Confirm-AfTechnicianOnline {
+    # Right after Technician mode is turned on: offers the Online switch, because DISM
+    # RestoreHealth repairs more with Windows Update than with this PC's own copy.
+    # Asks only while Online is off. Returns $true only on Y; N, Esc or a lost key keep it off.
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)] $Settings, [scriptblock] $ReadKey = { Read-AfMenuKey })
+
+    if ($Settings.Online) { return $false }
+    Write-Host ''
+    Write-Host '  Technician tip: DISM RestoreHealth repairs more when it can download clean' -ForegroundColor Yellow
+    Write-Host '  files from Windows Update. You can also change this later under Settings.' -ForegroundColor Yellow
+    return (Confirm-AfOnline -ReadKey $ReadKey)
 }
 
 function Confirm-AfQuit {
@@ -241,8 +264,8 @@ function Invoke-AfSettingsMenu {
     $onOff = @{ $true = 'On'; $false = 'Off' }
     $itemInfo = @{
         M = @('Standard explains each step and asks before any change.', '', 'Technician runs repairs such as SFC and DISM with one key.')
-        S = @('Shows real names, serial numbers and addresses on screen.', '', 'Saved reports stay redacted.')
-        V = @('Saves real values in report files.', '', 'Asks Y/N first, and again before every scan.')
+        S = @('ON shows real names, serial numbers and addresses on screen.', '', 'Reports follow the next switch.')
+        V = @('ON saves real names, serial numbers and addresses in report files.', '', 'Asks Y/N first, and again before every scan.')
         G = @('Lets a step go online when it needs to, and says where first.', '', 'Only Windows Update, for DISM RestoreHealth.')
         Y = @('Branded shows the Auto-Fixer art.', '', 'Plain shows the same screens without it.', '', 'Start with -Plain to use Plain for one run.')
         B = @('Back to the main menu.')
@@ -251,11 +274,12 @@ function Invoke-AfSettingsMenu {
     $notice = $null
     while ($true) {
         $items = @(
+            # How it looks, then going online, then the two sensitive-data switches.
             @{ Key = 'M'; Label = ('&Mode: {0}' -f $Settings.Mode) }
-            @{ Key = 'S'; Label = ('&Show sensitive data on screen: {0}' -f $onOff[[bool]$Settings.ShowSensitive]) }
-            @{ Key = 'V'; Label = ('Sa&ve reports without redaction: {0}' -f $onOff[[bool]$Settings.SaveSensitive]) }
-            @{ Key = 'G'; Label = ('&Go online when a step needs it: {0}' -f $onOff[[bool]$Settings.Online]) }
-            @{ Key = 'Y'; Label = ('Screen st&yle: {0}' -f $Settings.Style) }
+            @{ Key = 'Y'; Label = ('Screen st&yle: {0}' -f $Settings.Style); Divider = $true }
+            @{ Key = 'G'; Label = ('&Go online when a step needs it: {0}' -f $onOff[[bool]$Settings.Online]); Divider = $true }
+            @{ Key = 'S'; Label = '&Show sensitive data on screen'; Switch = [bool]$Settings.ShowSensitive }
+            @{ Key = 'V'; Label = 'Sa&ve sensitive data in reports'; Switch = [bool]$Settings.SaveSensitive; Divider = $true }
             @{ Key = 'B'; Label = '&Back' }
             @{ Key = 'Q'; Label = '&Quit' }
         )
@@ -265,14 +289,17 @@ function Invoke-AfSettingsMenu {
         switch ($choice) {
             'M' {
                 if ($Settings.Mode -eq 'Technician') { $Settings.Mode = 'Standard' }
-                elseif (Confirm-AfTechnicianMode -ReadKey $ReadKey) { $Settings.Mode = 'Technician' }
+                elseif (Confirm-AfTechnicianMode -ReadKey $ReadKey) {
+                    $Settings.Mode = 'Technician'
+                    if (Confirm-AfTechnicianOnline -Settings $Settings -ReadKey $ReadKey) { $Settings.Online = $true }
+                }
                 else { $notice = 'Mode not changed.' }
             }
             'S' { $Settings.ShowSensitive = -not $Settings.ShowSensitive }
             'V' {
                 if ($Settings.SaveSensitive) { $Settings.SaveSensitive = $false }
                 elseif (Confirm-AfSaveSensitive -ReadKey $ReadKey) { $Settings.SaveSensitive = $true }
-                else { $notice = 'Saved reports stay redacted.' }
+                else { $notice = 'Save sensitive data in reports stays OFF.' }
             }
             'G' {
                 if ($Settings.Online) { $Settings.Online = $false }
@@ -330,24 +357,27 @@ function Invoke-AfNetworkMenu {
         Q = @('Closes Auto-Fixer. Asks first.')
     }
     $notice = $null
-    # One line, so Back still fits under the Technician list.
-    $info = @('Network, saved passwords and domain tools.')
+    # Technician: no summary line, so all 12 items, two dividers, Back and Quit fit the
+    # 14-row box; the side panel explains each item.
+    $info = @()
     if ($Settings.Mode -ne 'Technician') { $info = @('Network tools and saved network passwords. Technician mode adds the domain tools: check, sign-in source, join, trust repair, leave, local admin, Azure AD and profile move.') }
     while ($true) {
+        # Checks first, then the common repair, then leaving. A local admin comes before
+        # leaving because leaving a domain or Azure AD needs one.
         $items = @(
             @{ Key = 'W'; Label = 'Net&work tools' }
             @{ Key = 'C'; Label = '&Clear saved drive passwords'; Tags = '[CHG]' }
         )
         if ($Settings.Mode -eq 'Technician') {
+            $items[-1].Divider = $true
             $items += @{ Key = 'D'; Label = '&Domain check (read-only)' }
-            $items += @{ Key = 'J'; Label = '&Join a domain'; Tags = '[ADMIN] [CHG]' }
+            $items += @{ Key = 'S'; Label = '&Sign-in source (read-only)' }
             $items += @{ Key = 'T'; Label = 'Repair domain &trust'; Tags = '[ADMIN] [CHG]' }
-            $items += @{ Key = 'L'; Label = '&Leave the domain'; Tags = '[ADMIN] [CHG]' }
+            $items += @{ Key = 'J'; Label = '&Join a domain'; Tags = '[ADMIN] [CHG]' }
             $items += @{ Key = 'U'; Label = '&User: local admin'; Tags = '[ADMIN] [CHG]' }
+            $items += @{ Key = 'L'; Label = '&Leave the domain'; Tags = '[ADMIN] [CHG]' }
             $items += @{ Key = 'A'; Label = 'Leave &Azure AD'; Tags = '[ADMIN] [CHG]' }
             $items += @{ Key = 'P'; Label = 'Move a user &profile'; Tags = '[ADMIN] [CHG]' }
-            # Last, so the number keys of the items above stay the same.
-            $items += @{ Key = 'S'; Label = '&Sign-in source (read-only)' }
         }
         $items[-1].Divider = $true
         $items += @{ Key = 'B'; Label = '&Back' }
@@ -454,13 +484,14 @@ function Invoke-AfMainMenu {
     <#
     .SYNOPSIS
         Runs the menu until the user quits. Asks for the mode on first launch.
-        -ScanAction gets two switches: show on screen, and save unredacted.
+        -ScanAction gets two switches (show on screen, save unredacted) and the look for the
+        saved report (Branded or Plain).
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $SettingsPath,
         [Parameter(Mandatory)] [string] $OutputRoot,
-        # Called as: & $ScanAction $showSensitive $saveSensitive
+        # Called as: & $ScanAction $showSensitive $saveSensitive $style
         [Parameter(Mandatory)] [scriptblock] $ScanAction,
         # Called with the saved report's .html path, from the Reports menu.
         [scriptblock] $OpenAction = { param($ReportPath) Invoke-Item -LiteralPath $ReportPath },
@@ -501,19 +532,23 @@ function Invoke-AfMainMenu {
             $settings = Get-AfDefaultSettings
             $settings.Mode = Select-AfMode -ReadKey $ReadKey
             if (-not $settings.Mode) { return }
+            if ($settings.Mode -eq 'Technician' -and (Confirm-AfTechnicianOnline -Settings $settings -ReadKey $ReadKey)) { $settings.Online = $true }
             Save-AfSettings -Settings $settings -Path $SettingsPath
         }
         $script:AfUi.Settings = $settings
 
         $baseItems = @(
+            # In the order of a fix: scan, read the report, repair; then one item per problem
+            # area; then the logs, settings and About. Letters never change, only the order.
+            # The box holds 14 rows (items + dividers), so only two dividers.
             @{ Key = 'S'; Label = 'Run a &scan (read-only)' }
-            @{ Key = 'R'; Label = '&Repair Windows files'; Tags = '[ADMIN] [CHG]' }
-            @{ Key = 'N'; Label = '&Network and domain'; Tags = '[CHG]' }
-            @{ Key = 'C'; Label = '&Clean up'; Tags = '[ADMIN] [CHG]' }
-            @{ Key = 'O'; Label = '&Office and Outlook' }
-            @{ Key = 'I'; Label = 'Pr&inters'; Tags = '[CHG]' }
             @{ Key = 'P'; Label = 'View the last re&port' }
-            @{ Key = 'X'; Label = 'Open the logs folder in E&xplorer'; LogFolder = $true; Divider = $true }
+            @{ Key = 'R'; Label = '&Repair Windows files'; Tags = '[ADMIN] [CHG]'; Divider = $true }
+            @{ Key = 'N'; Label = '&Network and domain'; Tags = '[CHG]' }
+            @{ Key = 'O'; Label = '&Office and Outlook' }
+            @{ Key = 'C'; Label = '&Clean up'; Tags = '[ADMIN] [CHG]' }
+            @{ Key = 'I'; Label = 'Pr&inters'; Tags = '[CHG]'; Divider = $true }
+            @{ Key = 'X'; Label = 'Open the logs folder in E&xplorer'; LogFolder = $true }
             @{ Key = 'T'; Label = 'Se&ttings' }
             @{ Key = 'A'; Label = '&About and credits' }
         )
@@ -550,10 +585,23 @@ function Invoke-AfMainMenu {
                     $save = $false
                     if ($settings.SaveSensitive) {
                         $save = Confirm-AfSaveSensitive -ReadKey $ReadKey
-                        if (-not $save) { Write-Host '  Keeping redaction on for this report.' -ForegroundColor Yellow }
+                        if (-not $save) { Write-Host '  This report hides sensitive data.' -ForegroundColor Yellow }
+                        elseif ($settings.Mode -eq 'Technician') {
+                            # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
+                            Write-Host '  This report saves sensitive data. "Save sensitive data in reports" stays ON until you turn it OFF in Settings.' -ForegroundColor Yellow
+                        }
+                        else {
+                            # Standard: one report only. The setting turns itself off, so it never stays on by accident.
+                            $settings.SaveSensitive = $false
+                            Save-AfSettings -Settings $settings -Path $SettingsPath
+                            Write-Host '  This report only. "Save sensitive data in reports" is now OFF again.' -ForegroundColor Yellow
+                        }
                     }
                     # A failed scan reports the error and returns to the menu.
-                    try { & $ScanAction ([bool]$settings.ShowSensitive) $save }
+                    # The saved report takes the same look as the menu (a -Plain run stays Plain).
+                    $reportStyle = 'Branded'
+                    if ($Plain -or $settings.Style -eq 'Plain') { $reportStyle = 'Plain' }
+                    try { & $ScanAction ([bool]$settings.ShowSensitive) $save $reportStyle }
                     catch { Write-Host ('  The scan stopped: {0}' -f $_.Exception.Message) -ForegroundColor Red }
                     # The menu clears the screen, so wait until the results have been read.
                     Write-Host ''

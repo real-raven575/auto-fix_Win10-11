@@ -48,7 +48,7 @@ Describe 'Export-AutoFixerReport' {
         $raw | Should -Not -Match 'alice'
         $raw | Should -Not -Match 'ALICE-PC'
         ($raw | ConvertFrom-Json).redacted | Should -BeTrue
-        Get-Content $saved.Html -Raw | Should -Match 'sensitive data: <strong class="bad">redacted</strong>'
+        Get-Content $saved.Html -Raw | Should -Match 'sensitive data: <strong class="ok">hidden</strong>'
     }
 
     It 'keeps real values only with -IncludeSensitive and says so in the report' {
@@ -57,7 +57,7 @@ Describe 'Export-AutoFixerReport' {
         $raw | Should -Match 'ALICE-PC'
         ($raw | ConvertFrom-Json).redacted | Should -BeFalse
         $html = Get-Content $saved.Html -Raw
-        $html | Should -Match '<div class="alert">NOT redacted - handle this file with care'
+        $html | Should -Match '<div class="alert">Sensitive data SHOWN - handle this file with care'
     }
 
     It 'follows the Windows light or dark theme, with zebra rows and the key words marked' {
@@ -94,5 +94,47 @@ Describe 'Long log messages in report.html' {
             $html | Should -Not -Match 'href="javascript'
             $html | Should -Match '&quot;<a href="https://example.com/a" target="_blank" rel="noopener noreferrer">https://example.com/a</a>&quot;'
         }
+    }
+}
+
+Describe 'Report look (Branded or Plain)' {
+    It 'Branded carries the Herd look, the Wrench badge and the Herd footer, all inside the file' {
+        $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive 'branded') -Style Branded).Html -Raw
+        $html | Should -Match '<body class="af-branded">'
+        $html | Should -Match '<img class="mark" src="data:image/png;base64,'
+        $html | Should -Match 'made by the Herd of Helpers'
+        $html | Should -Match '<h1>Auto-Fixer report</h1>'
+    }
+
+    It 'Plain has no mascot and no Herd footer' {
+        $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive 'plain') -Style Plain).Html -Raw
+        $html | Should -Match '<body class="af-plain">'
+        $html | Should -Not -Match 'class="mark"'
+        $html | Should -Not -Match 'Herd of Helpers'
+        $html | Should -Match '<img class="wordmark" src="data:image/png;base64,'
+    }
+
+    It 'prints with the evidence unfolded (no script needed)' {
+        foreach ($look in 'Branded', 'Plain') {
+            $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive "print-$look") -Style $look).Html -Raw
+            $html | Should -Match '@media print'
+            $html | Should -Match 'details::details-content \{ content-visibility:visible; display:block; \}'
+        }
+    }
+
+    It 'stays one offline file: no outside links for pictures, styles or scripts' {
+        foreach ($look in 'Branded', 'Plain') {
+            $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive "offline-$look") -Style $look).Html -Raw
+            $html | Should -Not -Match '(src|href|srcset)="https?:'
+            $html | Should -Not -Match '<script'
+            $html | Should -Not -Match '<link '
+        }
+    }
+
+    It 'shows the stability gauge and one block per severity, and still warns loudest when sensitive data is shown' {
+        $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive 'gauge') -IncludeSensitive).Html -Raw
+        $html | Should -Match 'aria-label="Stability 6.5 out of 10"><div class="gauge-fill warn" style="width:65%"'
+        foreach ($sev in 'Critical', 'High', 'Medium', 'Low', 'Info') { $html | Should -Match ('<div class="sev {0}' -f $sev) }
+        $html | Should -Match '<div class="alert">Sensitive data SHOWN'
     }
 }

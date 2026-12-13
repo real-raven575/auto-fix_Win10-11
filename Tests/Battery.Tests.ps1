@@ -239,7 +239,7 @@ Describe 'Reports menu: Battery health' {
         $p = @{ Root = (Join-Path $TestDrive 'menu'); Battery = { $null = $ran.Add('H') }.GetNewClosure(); Keys = (New-KeyReader 'h', 'b') }
         InModuleScope AutoFixer -Parameters $p {
             param($Root, $Battery, $Keys)
-            Invoke-AfReportMenu -OutputRoot $Root -BatteryAction $Battery -ReadKey $Keys 6>$null
+            Invoke-AfReportMenu -OutputRoot $Root -OpenAction { } -BatteryAction $Battery -ReadKey $Keys 6>$null
         }
         $script:Ran.Count | Should -Be 1
     }

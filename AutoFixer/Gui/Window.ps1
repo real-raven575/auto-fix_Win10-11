@@ -16,7 +16,7 @@ $script:AfGuiNames = @(
     'ThemeSystem', 'ThemeLight', 'ThemeDark', 'AboutHost', 'StatusHost', 'ScanViewFindings',
     'RepairAdminNote', 'RepairHost', 'CleanAdminNote', 'CleanMeasure', 'CleanItemsHost', 'CleanTotal', 'CleanRun', 'DriveHost',
     'TaskPercent', 'TaskStep', 'TaskBar', 'TaskTime', 'TaskBack', 'TaskActivity', 'FindingsRuns', 'FindingsOpen', 'FindingsSummary', 'FindingsList',
-    'PrintAdminNote', 'PrintCheck', 'PrintHost', 'TaskStop'
+    'PrintAdminNote', 'PrintCheck', 'PrintHost', 'TaskStop', 'TaskNext', 'HomeLast', 'HomeLastHost'
 ) + $script:AfGuiPages
 
 # Severity word -> the tag colours that show it. The word itself is always on screen.
@@ -25,7 +25,7 @@ $script:AfGuiStatusTag = @{ Done = 'OK'; Skipped = 'WARN'; Failed = 'FAIL'; Runn
 
 $script:AfGuiScanScript = {
     # Runs in its own runspace so the window never freezes. Sends redacted events back.
-    param($ModulePath, $Days, $OutputRoot, $ShowOnScreen, $SaveUnredacted, $Sync)
+    param($ModulePath, $Days, $OutputRoot, $ShowOnScreen, $SaveUnredacted, $Sync, $Style = 'Branded')
     try {
         Import-Module $ModulePath -Force
         $redactor = New-AfRedactor -Disabled:$ShowOnScreen
@@ -42,7 +42,7 @@ $script:AfGuiScanScript = {
         $Sync.Saving = $true
         $fileRedactor = $redactor
         if (-not $redactor.Enabled) { $fileRedactor = $null }
-        $saved = Export-AutoFixerReport -Result $result -OutputRoot $OutputRoot -Redactor $fileRedactor -IncludeSensitive:$SaveUnredacted
+        $saved = Export-AutoFixerReport -Result $result -OutputRoot $OutputRoot -Redactor $fileRedactor -IncludeSensitive:$SaveUnredacted -Style $Style
         $Sync.Html = $saved.Html
         $Sync.Failed = @($result.Steps | Where-Object { $_.Status -eq 'Failed' }).Count
         $Sync.Findings = @(foreach ($f in $result.Findings) {
@@ -87,6 +87,27 @@ function Test-AfGuiSupported {
     if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return 'The Auto-Fixer window needs Windows 10 or 11.' }
     if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
         return 'The Auto-Fixer window needs a single-threaded PowerShell. Use AutoFix-GUI.bat, or start PowerShell with -STA.'
+    }
+    return $null
+}
+
+function Test-AfGuiSession {
+    # Returns $null when this PowerShell runs in a visible user session, or one line saying
+    # why not. A remote tool's background mode or a service runs in session 0, without a
+    # desktop, or as SYSTEM: nobody can see a window there, and security products treat an
+    # admin window that nobody can see as suspicious. The parameters are for the tests.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Nullable[int]] $SessionId, [Nullable[bool]] $Interactive, [string] $UserSid)
+
+    if ($null -eq $SessionId) { $SessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId }
+    if ($null -eq $Interactive) { $Interactive = [Environment]::UserInteractive }
+    if (-not $UserSid) {
+        try { $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+        catch { $UserSid = '' }
+    }
+    if ($SessionId -eq 0 -or -not $Interactive -or $UserSid -eq 'S-1-5-18') {
+        return "The Auto-Fixer window cannot open in a background or SYSTEM session, because nobody can see it there. Run AutoFix-GUI.bat in the signed-in user's visible session, or use AutoFix.bat for a console scan."
     }
     return $null
 }
@@ -349,7 +370,7 @@ function Update-AfGuiChrome {
 
     $Ui.StatusHost.Children.Clear()
     $add = {
-        param($glyph, $text)
+        param($glyph, $text, $value, $valueBrush)
         $p = New-Object System.Windows.Controls.StackPanel
         $p.Orientation = 'Horizontal'
         $p.Margin = '0,0,24,0'
@@ -357,6 +378,10 @@ function Update-AfGuiChrome {
         $g.Margin = '0,0,6,0'
         [void]$p.Children.Add($g)
         [void]$p.Children.Add((New-AfGuiText -Text $text -Brush 'MutedBrush' -Size 12))
+        if ($value) {
+            [void]$p.Children.Add((New-AfGuiText -Text (' ' + $value) -Brush $valueBrush -Size 12 -SemiBold))
+            $text = '{0} {1}' -f $text, $value
+        }
         [System.Windows.Automation.AutomationProperties]::SetName($p, $text)
         [void]$Ui.StatusHost.Children.Add($p)
     }
@@ -370,9 +395,10 @@ function Update-AfGuiChrome {
     $net = 'Off'
     if ($s -and $s.Online) { $net = 'On only when a step needs it (asks first)' }
     & $add 'E774' ('Internet: {0}' -f $net)
-    $red = 'redacted'
-    if ($show) { $red = 'shown on screen' }
-    & $add 'E72E' ('Sensitive data: {0}' -f $red)
+    # Same names and colours as Settings: OFF green (safe), ON red.
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive $show -SaveSensitive ($s -and $s.SaveSensitive))) {
+        & $add 'E72E' ('{0}:' -f $switch.Name) $switch.Value (@{ $true = 'Tag_FAIL_Fg'; $false = 'Tag_OK_Fg' }[$switch.On])
+    }
     $bg = 'none'
     if ($State.Scan) { $bg = 'scan' }
     if ($State.Task) { $bg = [string]$State.Task.Plan.Title }
@@ -459,17 +485,20 @@ function Complete-AfGuiFirstRun {
     param(
         [Parameter(Mandatory)] [hashtable] $Ui, [Parameter(Mandatory)] [hashtable] $State,
         [Parameter(Mandatory)] [ValidateSet('Standard', 'Technician')] [string] $Mode,
-        [ValidateSet('Branded', 'Plain')] [string] $Style = 'Branded'
+        [ValidateSet('Branded', 'Plain')] [string] $Style = 'Branded',
+        [bool] $Online = $false
     )
 
     $s = Get-AfDefaultSettings
     $s.Mode = $Mode
     $s.Style = $Style
+    $s.Online = $Online
     $State.Settings = $s
     Save-AfSettings -Settings $s -Path $State.SettingsPath
     Set-AfGuiRailLock -Ui $Ui -Locked $false
     Update-AfGuiChrome -Ui $Ui -State $State
     Select-AfGuiRail -Ui $Ui -State $State -Id 'home'
+    Show-AfGuiHomeLast -Ui $Ui -State $State -Window $Ui.Window
     Show-AfGuiPage -Ui $Ui -State $State -Page 'PageHome' -Title 'Home'
 }
 
@@ -512,7 +541,7 @@ function Invoke-AfGuiItem {
     $title = ([string]$Item.label).Replace('&', '')
     Select-AfGuiRail -Ui $Ui -State $State -Id $Item.id
     switch ([string]$Item.action) {
-        'home' { Show-AfGuiPage -Ui $Ui -State $State -Page 'PageHome' -Title 'Home' }
+        'home' { Show-AfGuiHomeLast -Ui $Ui -State $State -Window $Ui.Window; Show-AfGuiPage -Ui $Ui -State $State -Page 'PageHome' -Title 'Home' }
         'scan' { Show-AfGuiPage -Ui $Ui -State $State -Page 'PageScan' -Title $title; $Ui.ScanStart.Focus() | Out-Null }
         'settings' { Sync-AfGuiSettingsPage -Ui $Ui -State $State; Show-AfGuiPage -Ui $Ui -State $State -Page 'PageSettings' -Title 'Settings' }
         'about' { Show-AfGuiPage -Ui $Ui -State $State -Page 'PageAbout' -Title 'About and credits' }
@@ -677,10 +706,11 @@ function Get-AfGuiText {
     # The warning texts, word for word the same as the console's.
     [CmdletBinding()]
     [OutputType([string])]
-    param([ValidateSet('Technician', 'Online', 'SaveSensitive')] [string] $Name)
+    param([ValidateSet('Technician', 'TechnicianOnline', 'Online', 'SaveSensitive')] [string] $Name)
 
     switch ($Name) {
         'Technician' { 'WARNING: Technician mode runs repairs such as SFC and DISM with one key, without the extra step-by-step questions Standard mode asks. Steps that delete data, are permanent or go online still warn first. Choose it only if you know these tools and accept responsibility for the changes.' + [Environment]::NewLine + [Environment]::NewLine + 'Are you sure?' }
+        'TechnicianOnline' { 'Technician tip: DISM RestoreHealth repairs more when it can download clean files from Windows Update. You can also change this later under Settings.' + [Environment]::NewLine + [Environment]::NewLine + (Get-AfGuiText -Name 'Online') }
         'Online' { 'With this on, a step may connect to the internet when it needs to. Each connection is announced first, and only these places are ever contacted:' + [Environment]::NewLine + '    Windows Update (Microsoft): DISM RestoreHealth downloads clean system files.' + [Environment]::NewLine + 'Auto-Fixer never sends your data anywhere.' + [Environment]::NewLine + [Environment]::NewLine + 'Turn it on?' }
         'SaveSensitive' { 'Saved reports will contain real names, serial numbers, addresses and other personal data. Anyone who opens the files can read them.' + [Environment]::NewLine + [Environment]::NewLine + 'Are you sure?' }
     }
@@ -766,7 +796,18 @@ function Start-AfGuiScan {
     $saveUnredacted = $false
     if ($s.SaveSensitive) {
         $saveUnredacted = Show-AfGuiQuestion -Window $Window -Text (Get-AfGuiText 'SaveSensitive')
-        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'Keeping redaction on for saved reports.' }
+        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'This report hides sensitive data.' }
+        elseif ($s.Mode -eq 'Technician') {
+            # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report saves sensitive data. "Save sensitive data in reports" stays ON until you turn it OFF in Settings.'
+        }
+        else {
+            # Standard: one report only. The setting turns itself off, so it never stays on by accident.
+            $s.SaveSensitive = $false
+            Save-AfGuiSettings -Ui $Ui -State $State -Window $Window
+            Sync-AfGuiSettingsPage -Ui $Ui -State $State
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report only saves sensitive data. "Save sensitive data in reports" is now OFF again.'
+        }
     }
 
     $sync = [hashtable]::Synchronized(@{ Events = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Done = $false; Saving = $false; Error = $null; Html = $null; Findings = $null; Failed = 0 })
@@ -778,6 +819,10 @@ function Start-AfGuiScan {
     [void]$ps.AddArgument([bool]$s.ShowSensitive)
     [void]$ps.AddArgument($saveUnredacted)
     [void]$ps.AddArgument($sync)
+    # The saved report takes the window's look (a -Plain run stays Plain).
+    $reportStyle = 'Branded'
+    if ($State.ForcePlain -or ($s -and $s.Style -eq 'Plain')) { $reportStyle = 'Plain' }
+    [void]$ps.AddArgument($reportStyle)
     $State.Scan = @{ PowerShell = $ps; Sync = $sync; Handle = $ps.BeginInvoke() }
     $State.SavingShown = $false
 
@@ -1015,6 +1060,7 @@ function Start-AfGuiTask {
     $State.Task = @{ Plan = $Plan; PowerShell = $ps; Sync = $sync; Started = (Get-Date); Seen = 0; Pending = @{ Text = ''; Color = $null }; Handle = $ps.BeginInvoke() }
 
     $Ui.TaskActivity.Items.Clear()
+    $Ui.TaskNext.Children.Clear()
     $Ui.TaskBack.Visibility = 'Collapsed'
     $Ui.TaskStop.Content = '_Stop'
     $Ui.TaskStop.IsEnabled = $true
@@ -1219,6 +1265,9 @@ function Update-AfGuiTask {
     $Ui.TaskStep.Text = ('{0}{1} {2}' -f $task.Plan.Title, $sep, $outcome.Text)
     Add-AfGuiTaskLine -Ui $Ui -Tag $outcome.Tag -Text $outcome.Text
     $Ui.TaskBack.Visibility = 'Visible'
+    if ($kind -eq 'repair' -and -not $errorText) {
+        Add-AfGuiNextSteps -Panel $Ui.TaskNext -State $State -Window $Window -Items (Get-AfGuiNextStep -Steps $result.Steps -Hints $result.Hints)
+    }
     $State.TaskBackPage = 'PageRepair'
     if ($kind -in 'measure', 'clean', 'optimize') { $State.TaskBackPage = 'PageCleanup' }
     if ($kind -like 'print*') { $State.TaskBackPage = 'PagePrinters' }
@@ -1310,6 +1359,106 @@ function New-AfGuiActionCard {
     $card.Child = $dock
     [void]$Panel.Children.Add($card)
     return $b
+}
+
+function Add-AfGuiNextSteps {
+    # Recommended next: one line per item, with a button that asks first (the usual
+    # "Are you sure?") and then runs the suggested SFC/DISM steps.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Panel, [Parameter(Mandatory)] [hashtable] $State, [Parameter(Mandatory)] $Window, $Items)
+
+    foreach ($item in (ConvertTo-AfGuiArray $Items)) {
+        $row = New-Object System.Windows.Controls.DockPanel
+        $row.Margin = '0,6,0,0'
+        if (@($item.Queue).Count) {
+            $b = New-Object System.Windows.Controls.Button
+            $b.Style = $Window.FindResource('PlainButton')
+            $b.Content = Get-AfGuiNextButton -Queue $item.Queue
+            $b.Margin = '12,0,0,0'
+            $b.VerticalAlignment = 'Center'
+            $b.IsEnabled = [bool]$State.IsAdmin
+            # As one string: a string[] in a WPF Tag can come back wrapped, which would drop steps.
+            $b.Tag = (@($item.Queue) -join ',')
+            [System.Windows.Controls.DockPanel]::SetDock($b, 'Right')
+            # Runs later, while Start-AfGui is on the stack: $State, $Ui and $Window are its own.
+            $b.Add_Click({
+                    $plan = Get-AfGuiRepairPlan -Queue ([string]$this.Tag -split ',') -Settings $State.Settings -OutputRoot $State.OutputRoot
+                    [void](Start-AfGuiTask -Ui $Ui -State $State -Window $Window -Plan $plan)
+                })
+            [void]$row.Children.Add($b)
+        }
+        $text = New-AfGuiText -Text ('Recommended next: {0}' -f $item.Text) -Brush 'TextBrush' -Wrap
+        $text.VerticalAlignment = 'Center'
+        [void]$row.Children.Add($text)
+        [void]$Panel.Children.Add($row)
+    }
+}
+
+function Show-AfGuiHomeLast {
+    # Home's Last results card: the newest saved scan and the newest SFC/DISM run, read
+    # from the logs folder so they are still there after a restart, with what to run next.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] [hashtable] $Ui, [Parameter(Mandatory)] [hashtable] $State, [Parameter(Mandatory)] $Window)
+
+    $panel = $Ui.HomeLastHost
+    $panel.Children.Clear()
+    # No logs folder known yet (for example before the first run is set up): nothing to show.
+    if (-not $State.OutputRoot) { $Ui.HomeLast.Visibility = 'Collapsed'; return }
+    $scan = @(Get-AfReportRun -OutputRoot $State.OutputRoot -Count 1)
+    $repair = $null
+    try { $repair = Get-AfLastRepairRun -OutputRoot $State.OutputRoot } catch { Write-Verbose $_.Exception.Message }
+    if (-not $scan.Count -and -not $repair) { $Ui.HomeLast.Visibility = 'Collapsed'; return }
+    $Ui.HomeLast.Visibility = 'Visible'
+    $title = New-AfGuiText -Text 'Last results' -Brush 'TextBrush' -Size 16 -SemiBold
+    $title.Margin = '0,0,0,6'
+    [void]$panel.Children.Add($title)
+    $addRow = {
+        param($Text, $Buttons)
+        $row = New-Object System.Windows.Controls.DockPanel
+        $row.Margin = '0,4,0,0'
+        $bar = New-Object System.Windows.Controls.StackPanel
+        $bar.Orientation = 'Horizontal'
+        [System.Windows.Controls.DockPanel]::SetDock($bar, 'Right')
+        foreach ($b in $Buttons) { $b.Margin = '8,0,0,0'; [void]$bar.Children.Add($b) }
+        [void]$row.Children.Add($bar)
+        $t = New-AfGuiText -Text $Text -Brush 'TextBrush' -Wrap
+        $t.VerticalAlignment = 'Center'
+        [void]$row.Children.Add($t)
+        [void]$panel.Children.Add($row)
+    }
+    $newButton = {
+        param($Words, $Tag)
+        $b = New-Object System.Windows.Controls.Button
+        $b.Style = $Window.FindResource('PlainButton')
+        $b.Content = $Words
+        $b.Tag = $Tag
+        $b
+    }
+    if ($scan.Count) {
+        $model = $null
+        try { $model = Read-AfReportModel -Path $scan[0].Path } catch { Write-Verbose $_.Exception.Message }
+        $view = & $newButton 'View findings' $null
+        # Click handlers run later, while Start-AfGui is on the stack: $Ui and $State are its own.
+        $view.Add_Click({ Invoke-AfGuiItem -Ui $Ui -State $State -Item @($State.AllItems | Where-Object { $_.action -eq 'findings' })[0] })
+        $buttons = @($view)
+        if ($scan[0].Html -and (Test-Path -LiteralPath $scan[0].Html)) {
+            $open = & $newButton 'Open report' $scan[0].Html
+            $open.Add_Click({ if (Test-Path -LiteralPath $this.Tag) { Invoke-Item -LiteralPath $this.Tag } })
+            $buttons += $open
+        }
+        & $addRow ('Last scan: {0}' -f (Get-AfReportRunLabel -Run $scan[0] -Model $model)) $buttons
+    }
+    if ($repair) {
+        $steps = ConvertTo-AfGuiArray $repair.Steps
+        $what = (@($steps | ForEach-Object { '{0} {1}' -f $_.Name, $_.Tag }) -join ', ')
+        # One plain phrase, not 'no step finished (did not finish)'.
+        if (-not $what) { $what = 'stopped before any step finished' }
+        elseif (-not $repair.Finished) { $what += ' (did not finish)' }
+        $log = & $newButton 'Open log' $repair.Path
+        $log.Add_Click({ if (Test-Path -LiteralPath $this.Tag) { Invoke-Item -LiteralPath $this.Tag } })
+        & $addRow ('Last repair: {0}  {1}' -f $repair.Written.ToString('yyyy-MM-dd HH:mm'), $what) @($log)
+        if ($repair.Finished) { Add-AfGuiNextSteps -Panel $panel -State $State -Window $Window -Items (Get-AfGuiNextStep -Steps $steps -Hints $repair.Hints) }
+    }
 }
 
 function Show-AfGuiRepairPage {
@@ -1695,26 +1844,32 @@ function Show-AfGuiFindingsPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Ui, [Parameter(Mandatory)] [hashtable] $State, [Parameter(Mandatory)] $Window)
 
-    $Ui.FindingsRuns.Children.Clear()
+    # A drop-down, newest first: the summary and findings stay near the top of the page.
+    $Ui.FindingsRuns.Items.Clear()
     $Ui.FindingsList.Children.Clear()
     $runs = @(Get-AfReportRun -OutputRoot $State.OutputRoot -Count 9)
     if ($runs.Count -eq 0) {
+        $Ui.FindingsRuns.IsEnabled = $false
         $Ui.FindingsSummary.Text = 'No saved scan yet. Run a scan first.'
         $Ui.FindingsOpen.IsEnabled = $false
         return
     }
-    $first = $true
+    $Ui.FindingsRuns.IsEnabled = $true
     foreach ($run in $runs) {
-        $r = New-Object System.Windows.Controls.RadioButton
-        $r.GroupName = 'FindingsRun'
-        $r.Content = $run.Written.ToString('yyyy-MM-dd HH:mm')
-        $r.Margin = '0,0,16,6'
-        $r.Tag = $run
-        $r.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, 'TextBrush')
-        $r.IsChecked = $first
-        $r.Add_Checked({ Show-AfGuiFindingsRun -Ui $Ui -State $State -Window $Window -Run $this.Tag })
-        [void]$Ui.FindingsRuns.Children.Add($r)
-        $first = $false
+        $item = New-Object System.Windows.Controls.ComboBoxItem
+        $model = $null
+        try { $model = Read-AfReportModel -Path $run.Path } catch { Write-Verbose $_.Exception.Message }
+        $item.Content = Get-AfReportRunLabel -Run $run -Model $model
+        $item.Tag = $run
+        [void]$Ui.FindingsRuns.Items.Add($item)
+    }
+    # Selecting before the handler is added shows the newest once, below, not twice.
+    $Ui.FindingsRuns.SelectedIndex = 0
+    if (-not $State.FindingsPickHooked) {
+        $State.FindingsPickHooked = $true
+        $Ui.FindingsRuns.Add_SelectionChanged({
+                if ($this.SelectedItem) { Show-AfGuiFindingsRun -Ui $Ui -State $State -Window $Window -Run $this.SelectedItem.Tag }
+            })
     }
     Show-AfGuiFindingsRun -Ui $Ui -State $State -Window $Window -Run $runs[0]
 }
@@ -1730,6 +1885,16 @@ function Get-AfGuiSplashPlan {
     if ($Plain) { $autoFixer.Ms = 3500; return @($autoFixer) }
     $herd = [pscustomobject]@{ Art = 'splash-herd'; Wordmark = $false; Title = 'Herd of Helpers'; Line = 'presents'; Ms = 1500 }
     return @($herd, $autoFixer)
+}
+
+function Restore-AfGuiWindow {
+    # AutoFix-GUI.bat starts PowerShell minimized, and Windows hands that "minimized" to the
+    # first window the process shows. Bring the window back to normal size and to the front.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Window)
+
+    if ([string]$Window.WindowState -eq 'Minimized') { $Window.WindowState = 'Normal' }
+    [void]$Window.Activate()
 }
 
 function Show-AfGuiSplash {
@@ -1795,6 +1960,7 @@ function Show-AfGuiSplash {
     $splash.Add_MouseDown($skip)
     & $next
     $timer.Start()
+    $splash.Add_ContentRendered({ Restore-AfGuiWindow -Window $splash })
     [void]$splash.ShowDialog()
 }
 
@@ -1944,10 +2110,10 @@ function Start-AfGui {
 
     # First start: choose the mode. Nothing is saved until a choice is made.
     $finishFirstRun = {
-        param([string] $Mode)
+        param([string] $Mode, [bool] $Online = $false)
         $style = 'Branded'
         if ($ui.FirstRunPlain.IsChecked) { $style = 'Plain' }
-        Complete-AfGuiFirstRun -Ui $ui -State $state -Mode $Mode -Style $style
+        Complete-AfGuiFirstRun -Ui $ui -State $state -Mode $Mode -Style $style -Online $Online
     }
     # Picking a look previews it straight away (wordmark in the left bar).
     $ui.FirstRunHerd.Add_Checked({ $state.FirstRunStyle = 'Branded'; Update-AfGuiChrome -Ui $ui -State $state })
@@ -1955,16 +2121,25 @@ function Start-AfGui {
     $ui.FirstRunStandard.Add_Click({ & $finishFirstRun 'Standard' })
     $ui.FirstRunTechnician.Add_Click({
             $mode = 'Standard'
-            if (Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'Technician')) { $mode = 'Technician' }
-            & $finishFirstRun $mode
+            $online = $false
+            if (Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'Technician')) {
+                $mode = 'Technician'
+                # Same offer as the console: Online stays off unless this is answered Yes.
+                $online = [bool](Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'TechnicianOnline') -Icon 'Question')
+            }
+            & $finishFirstRun $mode $online
         })
 
     # Settings: saved on every change, like the console.
     $ui.ModeStandard.Add_Checked({ if (-not $state.Loading) { $state.Settings.Mode = 'Standard'; Save-AfGuiSettings -Ui $ui -State $state -Window $window } })
     $ui.ModeTechnician.Add_Checked({
             if ($state.Loading) { return }
-            if (Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'Technician')) { $state.Settings.Mode = 'Technician'; Save-AfGuiSettings -Ui $ui -State $state -Window $window }
-            else { Sync-AfGuiSettingsPage -Ui $ui -State $state }
+            if (Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'Technician')) {
+                $state.Settings.Mode = 'Technician'
+                if (-not $state.Settings.Online -and (Show-AfGuiQuestion -Window $window -Text (Get-AfGuiText 'TechnicianOnline') -Icon 'Question')) { $state.Settings.Online = $true }
+                Save-AfGuiSettings -Ui $ui -State $state -Window $window
+            }
+            Sync-AfGuiSettingsPage -Ui $ui -State $state
         })
     $ui.ShowSensitiveBox.Add_Click({ $state.Settings.ShowSensitive = [bool]$ui.ShowSensitiveBox.IsChecked; Save-AfGuiSettings -Ui $ui -State $state -Window $window })
     $ui.SaveSensitiveBox.Add_Click({
@@ -2093,6 +2268,7 @@ function Start-AfGui {
     else { Invoke-AfGuiItem -Ui $ui -State $state -Item $homeItem }
     $themeTimer.Start()
     # Timers stop even if the window ends with an error, so none fires on a closed window.
+    $window.Add_ContentRendered({ Restore-AfGuiWindow -Window $window })
     try { [void]$window.ShowDialog() }
     finally { $themeTimer.Stop(); $state.ScanTimer.Stop(); $state.TaskTimer.Stop() }
 }
