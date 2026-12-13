@@ -333,7 +333,7 @@ function Get-AfPrinterSuggestion {
     $list = New-Object System.Collections.ArrayList
     $add = { param($Key, $Text) [void]$list.Add([pscustomobject]@{ Key = $Key; Text = $Text }) }
     if ($Check.SpoolerState -eq 'Not installed') {
-        & $add '-' 'The Print Spooler service is missing. Run Repair Windows files (main menu 2) first.'
+        & $add '-' 'The Print Spooler service is missing. Run Repair Windows files (main menu 3) first.'
         return $list.ToArray()
     }
     if ($Check.StartMode -eq 'Disabled' -or $Check.StartMode -eq 'Manual') {

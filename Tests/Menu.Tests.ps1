@@ -186,8 +186,8 @@ Describe 'Invoke-AfMainMenu' {
     }
 
     It 'says so when there is no report yet, and opens the newest one when there is' {
-        # Main menu 7 opens Reports; O opens the saved report in the browser. These are older per-run folders.
-        Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader 'Enter', '7', 'o', 'b', 'q', 'y')
+        # Main menu 2 opens Reports; O opens the saved report in the browser. These are older per-run folders.
+        Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader 'Enter', '2', 'o', 'b', 'q', 'y')
         $script:Calls.Count | Should -Be 0
 
         foreach ($run in '20261024-010000', '20261024-020000') {
@@ -196,15 +196,15 @@ Describe 'Invoke-AfMainMenu' {
             Set-Content -Path (Join-Path $script:Runs "$run\results.json") -Value '{}'
         }
         (Get-Item (Join-Path $script:Runs '20261024-010000\results.json')).LastWriteTime = (Get-Date).AddHours(-1)
-        Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader '7', 'o', 'b', 'q', 'y')
+        Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open -ReadKey (New-KeyReader '2', 'o', 'b', 'q', 'y')
         $script:Calls[0] | Should -Match '20261024-020000'
     }
 
     It 'asks Y/N before an unredacted save, and in Standard turns the setting off after one' {
-        # Settings (9) > 3 (save unredacted) > Y > Back, then scan: Y saves real values once.
+        # Settings (9) > 5 (save unredacted) > Y > Back, then scan: Y saves real values once.
         # The second scan asks nothing and stays redacted. Each scan waits for a key.
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '9', '3', 'y', 'b', '1', 'y', 'Enter', '1', 'Enter', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '5', 'y', 'b', '1', 'y', 'Enter', '1', 'Enter', 'q', 'y')
         (Read-AfSettings -Path $script:Path).SaveSensitive | Should -BeFalse
         $script:Calls | Should -Be @('scan show=False save=True', 'scan show=False save=False')
     }
@@ -221,14 +221,14 @@ Describe 'Invoke-AfMainMenu' {
 
     It 'keeps the setting on and the report redacted when the save question gets N' {
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '9', '3', 'y', 'b', '1', 'n', 'Enter', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '5', 'y', 'b', '1', 'n', 'Enter', 'q', 'y')
         (Read-AfSettings -Path $script:Path).SaveSensitive | Should -BeTrue
         $script:Calls | Should -Be @('scan show=False save=False')
     }
 
     It 'turns the on-screen switch on without a prompt' {
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader 'Enter', '9', '2', 'b', '1', 'Enter', 'q', 'y')
+            -ReadKey (New-KeyReader 'Enter', '9', '4', 'b', '1', 'Enter', 'q', 'y')
         $script:Calls | Should -Be @('scan show=True save=False')
     }
 
@@ -266,7 +266,7 @@ Describe 'Invoke-AfMainMenu' {
     }
 
     It 'offers Online when Technician is turned on in Settings, and not when Online is already on' {
-        # First launch Standard; Settings (8) > Mode (1) > Y > Y to Online.
+        # First launch Standard; Settings (9) > Mode (1) > Y > Y to Online.
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
             -ReadKey (New-KeyReader 'Enter', '9', '1', 'y', 'y', 'b', 'q', 'y') 6>$null
         $s = Read-AfSettings -Path $script:Path
@@ -278,10 +278,10 @@ Describe 'Invoke-AfMainMenu' {
         $s = Read-AfSettings -Path $script:Path
         $s.Mode | Should -Be 'Technician'
         $s.Online | Should -BeTrue
-        # Standard (1) and Online off (4) with no prompts; then N on the Technician warning
+        # Standard (1) and Online off (3) with no prompts; then N on the Technician warning
         # asks nothing more and changes nothing.
         Invoke-AfMainMenu -OpenFolderAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -OpenAction $script:Open `
-            -ReadKey (New-KeyReader '9', '1', '4', '1', 'n', 'b', 'q', 'y') 6>$null
+            -ReadKey (New-KeyReader '9', '1', '3', '1', 'n', 'b', 'q', 'y') 6>$null
         $s = Read-AfSettings -Path $script:Path
         $s.Mode | Should -Be 'Standard'
         $s.Online | Should -BeFalse
