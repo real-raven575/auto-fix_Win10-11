@@ -138,6 +138,39 @@
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
       </Style.Triggers>
     </Style>
+    <!-- On/off switch for the two sensitive-data settings: OFF green (safe), ON red. -->
+    <Style x:Key="AfSwitch" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource AfFocus}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Track" Width="40" Height="20" CornerRadius="10" BorderThickness="1" VerticalAlignment="Center"
+                      Background="{DynamicResource Tag_OK_Bg}" BorderBrush="{DynamicResource Tag_OK_Fg}">
+                <Ellipse x:Name="Knob" Width="14" Height="14" Margin="3,0" HorizontalAlignment="Left" Fill="{DynamicResource Tag_OK_Fg}"/>
+              </Border>
+              <TextBlock x:Name="State" Text="OFF" Width="34" Margin="8,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"
+                         Foreground="{DynamicResource Tag_OK_Fg}"/>
+              <ContentPresenter Margin="4,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Tag_FAIL_Bg}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Tag_FAIL_Fg}"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Tag_FAIL_Fg}"/>
+                <Setter TargetName="State" Property="Text" Value="ON"/>
+                <Setter TargetName="State" Property="Foreground" Value="{DynamicResource Tag_FAIL_Fg}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="TextBox">
       <Setter Property="Background" Value="{DynamicResource WindowBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
@@ -522,7 +555,7 @@
             <!-- Findings: a saved scan, read from its file -->
             <StackPanel x:Name="PageFindings" Visibility="Collapsed" MaxWidth="900" HorizontalAlignment="Left">
               <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,12" TextWrapping="Wrap"
-                         Text="What a saved scan found, read from its file: redacted unless you chose otherwise when it was saved. Click a finding for its details and log entries."/>
+                         Text="What a saved scan found, read from its file: sensitive data hidden unless you chose otherwise when it was saved. Click a finding for its details and log entries."/>
               <TextBlock Style="{StaticResource Subtitle}" Text="Saved scan (the newest 9)"/>
               <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                 <ComboBox x:Name="FindingsRuns" Style="{StaticResource AfCombo}" MinWidth="520" Margin="0,0,10,0"
@@ -549,10 +582,10 @@
               <Border Style="{StaticResource Card}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource Subtitle}" Text="Privacy"/>
-                  <CheckBox x:Name="ShowSensitiveBox" Content="Show sensitive data on screen"/>
-                  <TextBlock Style="{StaticResource Muted}" Margin="24,0,0,10" Text="Shows real names, serial numbers and addresses on screen. Saved reports stay redacted."/>
-                  <CheckBox x:Name="SaveSensitiveBox" Content="Save reports without redaction"/>
-                  <TextBlock Style="{StaticResource Muted}" Margin="24,0,0,0" Text="Saves real values in report files. Asks Yes or No first, and again before every scan."/>
+                  <CheckBox x:Name="ShowSensitiveBox" Style="{StaticResource AfSwitch}" Content="Show sensitive data on screen"/>
+                  <TextBlock Style="{StaticResource Muted}" Margin="86,0,0,10" Text="ON shows real names, serial numbers and addresses on screen. Reports follow the next switch."/>
+                  <CheckBox x:Name="SaveSensitiveBox" Style="{StaticResource AfSwitch}" Content="Save sensitive data in reports"/>
+                  <TextBlock Style="{StaticResource Muted}" Margin="86,0,0,0" Text="ON saves real names, serial numbers and addresses in report files. Asks Yes or No first, and again before every scan."/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Card}">

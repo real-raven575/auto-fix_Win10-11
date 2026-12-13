@@ -78,12 +78,23 @@ $script:AfSgr = @{
     Black = 30; DarkRed = 31; DarkGreen = 32; DarkYellow = 33; DarkBlue = 34; DarkMagenta = 35; DarkCyan = 36; Gray = 37
     DarkGray = 90; Red = 91; Green = 92; Yellow = 93; Blue = 94; Magenta = 95; Cyan = 96; White = 97
 }
+# Fixed RGB for each colour name (the Windows Terminal "Campbell" values, with pure
+# black). Windows PowerShell's own shortcut changes two palette slots (DarkMagenta is
+# its blue background, DarkYellow its off-white text), which turned Wrench and the
+# frame the wrong colours (gate 11). Exact RGB looks the same in every console.
+$script:AfRgb = @{
+    Black = '0;0;0'; DarkBlue = '0;55;218'; DarkGreen = '19;161;14'; DarkCyan = '58;150;221'
+    DarkRed = '197;15;31'; DarkMagenta = '136;23;152'; DarkYellow = '193;156;0'; Gray = '204;204;204'
+    DarkGray = '118;118;118'; Blue = '59;120;255'; Green = '22;198;12'; Cyan = '97;214;214'
+    Red = '231;72;86'; Magenta = '180;0;158'; Yellow = '249;241;165'; White = '242;242;242'
+    Orange = '240;136;42'
+}
 # Foreground and background codes by colour name, looked up once per cell.
-$script:AfSgrFg = @{ Orange = '38;2;240;136;42' }
-$script:AfSgrBg = @{ Orange = '48;2;240;136;42' }
-foreach ($name in $script:AfSgr.Keys) {
-    $script:AfSgrFg[$name] = [string]$script:AfSgr[$name]
-    $script:AfSgrBg[$name] = [string]($script:AfSgr[$name] + 10)
+$script:AfSgrFg = @{}
+$script:AfSgrBg = @{}
+foreach ($name in $script:AfRgb.Keys) {
+    $script:AfSgrFg[$name] = '38;2;' + $script:AfRgb[$name]
+    $script:AfSgrBg[$name] = '48;2;' + $script:AfRgb[$name]
 }
 
 function Get-AfDisplayStyle {
@@ -146,6 +157,50 @@ function Enable-AfVirtualTerminal {
         return [bool]$type::SetConsoleMode($handle, ($mode -bor 4))
     }
     catch { return $false }
+}
+
+function Get-AfWindowSizePlan {
+    # The window size for the menu: the 80x25 screen plus one row for the cursor.
+    # Returns $null when nothing should change. Never asks for less than 80x25,
+    # and keeps a tall buffer so long SFC and DISM output can still be scrolled back.
+    [CmdletBinding()]
+    param(
+        [int] $Width,
+        [int] $Height,
+        [int] $BufferWidth,
+        [int] $BufferHeight,
+        [int] $MaxWidth,
+        [int] $MaxHeight
+    )
+
+    $wantWidth = 80
+    $wantHeight = 26
+    # The screen cannot show 80x25 at all: leave the window alone (the text look takes over).
+    if ($MaxWidth -lt 80 -or $MaxHeight -lt 25) { return $null }
+    if ($MaxHeight -lt $wantHeight) { $wantHeight = $MaxHeight }
+    $newBufferHeight = [Math]::Max($BufferHeight, 3000)
+    if ($Width -eq $wantWidth -and $Height -eq $wantHeight -and $BufferWidth -eq $wantWidth -and $BufferHeight -ge 3000) { return $null }
+    return [pscustomobject]@{ Width = $wantWidth; Height = $wantHeight; BufferWidth = $wantWidth; BufferHeight = $newBufferHeight }
+}
+
+function Set-AfConsoleSize {
+    # Sizes the console window to fit the menu. Windows Terminal ignores this, so any
+    # failure is quiet: the window keeps its own size and the menu still works.
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $ui = $Host.UI.RawUI
+        $plan = Get-AfWindowSizePlan -Width $ui.WindowSize.Width -Height $ui.WindowSize.Height -BufferWidth $ui.BufferSize.Width -BufferHeight $ui.BufferSize.Height -MaxWidth $ui.MaxPhysicalWindowSize.Width -MaxHeight $ui.MaxPhysicalWindowSize.Height
+        if (-not $plan -or -not $PSCmdlet.ShouldProcess('console window', ('size {0}x{1}' -f $plan.Width, $plan.Height))) { return }
+        $window = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.Width, $plan.Height
+        $buffer = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.BufferWidth, $plan.BufferHeight
+        # The buffer must always be at least as wide and tall as the window, so the order matters.
+        if ($ui.BufferSize.Width -lt $plan.Width) { $ui.BufferSize = $buffer; $ui.WindowSize = $window }
+        else { $ui.WindowSize = $window; $ui.BufferSize = $buffer }
+    }
+    catch { Write-Verbose ('Window size left as it was: {0}' -f $_.Exception.Message) }
 }
 
 function Get-AfConsoleFacts {
@@ -326,6 +381,36 @@ function Add-AfBox {
     if ($Title) { Set-AfText -Screen $Screen -Row $Top -Col ($Left + 2) -Text (' {0} ' -f $Title.ToUpperInvariant()) -Fg $Accent }
 }
 
+# Info lines as the menu box shows them: lines that already fit keep their own spacing;
+# longer ones are wrapped to the box width.
+function Get-AfMenuInfoLines {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string[]] $Info = @(),
+        # The box's right column: 51 with the "What this does" panel, 79 without.
+        [int] $Right = 79
+    )
+    $width = $Right - 2 - 3
+    foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } }
+}
+
+# Rows a menu needs inside its box: info lines, a blank line after them, one per item and
+# one per divider. The box has 14 rows (7 to 20); anything past that is cut off.
+function Get-AfMenuRowCount {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [object[]] $Items = @(),
+        [string[]] $Info = @(),
+        [int] $Right = 79
+    )
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $Right)
+    $rows = $infoLines.Count + $Items.Count + @($Items | Where-Object { $_.Divider }).Count
+    if ($infoLines.Count) { $rows++ }
+    return $rows
+}
+
 function Add-AfDivider {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Screen, [int] $Row, [int] $Left, [int] $Right, [string] $Frame = 'DarkCyan')
@@ -338,7 +423,7 @@ function Add-AfBannerArea {
     <#
     .SYNOPSIS
         Rows 1-4: the banner with the mode badge, then the strip with administrator
-        rights, the Online switch and redaction. Branded adds the icon on the left.
+        rights, the Online switch and the two sensitive-data switches. Branded adds the icon on the left.
     #>
     [CmdletBinding()]
     param(
@@ -347,7 +432,8 @@ function Add-AfBannerArea {
         [string] $Style = 'Branded',
         [bool] $IsAdmin,
         [bool] $Online,
-        [bool] $Redacted = $true
+        [bool] $Redacted = $true,
+        [bool] $ReportsRedacted = $true
     )
 
     $g = $script:AfGlyph
@@ -378,18 +464,16 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
-    $parts = @(
-        @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = @('OFF', 'ON')[[int]$Redacted]; Warn = -not $Redacted }
-    )
+    $parts = @(@{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Color = @('White', 'Yellow')[[int]$Online] })
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted))) {
+        $parts += @{ Name = ('{0}: ' -f $switch.Short); Value = $switch.Value; Color = $switch.Color }
+    }
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
         $col += 3
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Name -Fg 'Gray'
         $col += $part.Name.Length
-        $color = 'White'
-        if ($part.Warn) { $color = 'Yellow' }
-        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $color
+        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $part.Color
         $col += $part.Value.Length
     }
 }
@@ -458,10 +542,10 @@ function ConvertTo-AfVtText {
             [void]$sb.Append($chRow[$c])
         }
         # Column 80 and anything wider stay empty, on black.
-        [void]$sb.Append("$e[0;37;40m$e[K")
+        [void]$sb.Append("$e[0;38;2;204;204;204;48;2;0;0;0m$e[K")
     }
     # Erase everything below, on black: an old menu, or rows past 25 in a tall window.
-    [void]$sb.Append("$e[$($LastRow + 1);1H$e[0;37;40m$e[J$e[0m")
+    [void]$sb.Append("$e[$($LastRow + 1);1H$e[0;38;2;204;204;204;48;2;0;0;0m$e[J$e[0m")
     if ($WorkTop) { [void]$sb.Append("$e[6;1H$e[?25h") }
     else { [void]$sb.Append("$e[25;1H") }
     return $sb.ToString()
@@ -505,13 +589,14 @@ function Get-AfUiState {
     [CmdletBinding()]
     param()
 
-    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true }
+    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true; ReportsRedacted = $true }
     $ui = $script:AfUi
     if ($ui) {
         $state.IsAdmin = [bool]$ui.IsAdmin
         if ($ui.Settings) {
             $state.Online = [bool]$ui.Settings.Online
             $state.Redacted = -not [bool]$ui.Settings.ShowSensitive
+            $state.ReportsRedacted = -not [bool]$ui.Settings.SaveSensitive
         }
     }
     return $state
@@ -525,7 +610,7 @@ function Show-AfWorkTop {
 
     $state = Get-AfUiState
     $screen = New-AfScreen
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Write-AfScreen -Screen $screen -Display $Display -WorkTop
 }
 
@@ -625,16 +710,12 @@ function New-AfMenuScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
 
     $right = $BoxRight
     if ($ItemInfo) { $right = 51 }
-    $width = $right - 2 - 3
-    # Lines that already fit keep their own spacing; longer ones are wrapped.
-    $infoLines = @(foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } })
-    $dividers = @($Items | Where-Object { $_.Divider }).Count
-    $rows = $infoLines.Count + $Items.Count + $dividers
-    if ($infoLines.Count) { $rows++ }
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $right)
+    $rows = Get-AfMenuRowCount -Items $Items -Info $Info -Right $right
     $bottom = [math]::Min(21, [math]::Max(17, 6 + $rows + 1))
     Add-AfBox -Screen $screen -Top 6 -Left 2 -Bottom $bottom -Right $right -Title $Title -Frame $theme.Frame -Accent $theme.Accent
 
@@ -663,6 +744,13 @@ function New-AfMenuScreen {
         else {
             Set-AfText -Screen $screen -Row $row -Col $col -Text $label -Fg $color
             $length = $label.Length
+        }
+        if ($null -ne $Items[$i].Switch) {
+            # An on/off switch: OFF in green (safe), ON in red.
+            $value = @('OFF', 'ON')[[int][bool]$Items[$i].Switch]
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length) -Text ': ' -Fg $color
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length + 2) -Text $value -Fg (@('Green', 'Red')[[int][bool]$Items[$i].Switch])
+            $length += 2 + $value.Length
         }
         if ($Items[$i].Tags) { Set-AfText -Screen $screen -Row $row -Col ($col + $length + 3) -Text $Items[$i].Tags -Fg 'DarkGray' }
         $row++
@@ -702,6 +790,30 @@ function New-AfMenuScreen {
     return $screen
 }
 
+function Set-AfBlackConsole {
+    <#
+    .SYNOPSIS
+        While the menu runs, questions, warnings and Y/N lines are written on black,
+        not on Windows PowerShell's blue (its DarkMagenta slot), so their colours read
+        the same as in the screens (gate 11). Exit-AfScreen puts the old colours back.
+        Only for a real console drawn in colour; tests pass ConsoleFacts and skip it.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [pscustomobject] $Display, [hashtable] $ConsoleFacts)
+
+    if ($ConsoleFacts -or $Display.Color -eq 'None' -or -not $script:AfUi) { return }
+    try {
+        $raw = $Host.UI.RawUI
+        if ($raw.BackgroundColor -eq 'Black') { return }
+        if ($PSCmdlet.ShouldProcess('console', 'Use a black background')) {
+            $script:AfUi.SavedColors = @{ Back = $raw.BackgroundColor; Fore = $raw.ForegroundColor }
+            $raw.BackgroundColor = 'Black'
+            $raw.ForegroundColor = 'Gray'
+        }
+    }
+    catch { Write-Verbose ('No console colours: {0}' -f $_.Exception.Message) }
+}
+
 function Exit-AfScreen {
     # Leaves the console as it was found: default colours and a visible cursor.
     [CmdletBinding()]
@@ -710,6 +822,13 @@ function Exit-AfScreen {
     if ($script:AfUi -and $script:AfUi.UsedVt) {
         $e = [char]27
         Write-Host "$e[0m$e[?25h$e[2J$e[H" -NoNewline
+    }
+    if ($script:AfUi -and $script:AfUi.SavedColors) {
+        try {
+            $Host.UI.RawUI.BackgroundColor = $script:AfUi.SavedColors.Back
+            $Host.UI.RawUI.ForegroundColor = $script:AfUi.SavedColors.Fore
+        }
+        catch { Write-Verbose ('No console colours: {0}' -f $_.Exception.Message) }
     }
     $script:AfUi = $null
 }

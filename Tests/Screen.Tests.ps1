@@ -170,7 +170,20 @@ Describe 'The screen grid' {
             & $row 2 | Should -Match 'TECHNICIAN'
             & $row 4 | Should -Match 'NOT ADMIN'
             & $row 4 | Should -Match 'Online: ON'
-            & $row 4 | Should -Match 'Redaction: ON'
+            & $row 4 | Should -Match 'Show sensitive: OFF'
+            & $row 4 | Should -Match 'Save sensitive: OFF'
+            # OFF is the safe state and shows green.
+            $at = (& $row 4).IndexOf('Save sensitive: OFF') + 'Save sensitive: '.Length
+            $screen.Fg[4][$at] | Should -Be 'Green'
+            # Saving sensitive data in reports shows in the strip too, in red.
+            $settings.SaveSensitive = $true
+            $script:AfUi = @{ IsAdmin = $false; Settings = $settings }
+            $saving = New-AfMenuScreen -Display $d -Title 'Main menu' -Items $Items -Index 1 -Kind 'Main' -Mode 'Technician' -EscapeLabel 'Quit'
+            $script:AfUi = $null
+            $strip = -join $saving.Ch[4]
+            $strip | Should -Match 'Show sensitive: OFF'
+            $strip | Should -Match 'Save sensitive: ON'
+            $saving.Fg[4][$strip.IndexOf('Save sensitive: ON') + 'Save sensitive: '.Length] | Should -Be 'Red'
             & $row 6 | Should -Match 'MAIN MENU'
             & $row 6 | Should -Match 'WHAT THIS DOES'
             & $row 8 | Should -Match ('{0}  2  \(R\)epair Windows files   \[ADMIN\] \[CHG\]' -f [regex]::Escape([string]$script:AfGlyph.Pointer))
@@ -289,23 +302,23 @@ Describe 'Menus in the Branded look' {
     }
 
     It 'work with the same keys as the Ascii screens, and draw with VT codes' {
-        $out = Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
+        $out = Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
             -ReadKey (New-KeyReader 'Enter', 'Down', 'Up', '1', 'Enter', 'q', 'y') 6>&1
         $script:Calls | Should -Be @('scan show=False save=False')
         (($out | ForEach-Object { [string]$_.MessageData }) -join '') | Should -Match ([regex]::Escape("$([char]27)[1;1H"))
     }
 
     It 'switch between Branded and Plain under Settings and save the choice' {
-        $null = Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
+        $null = Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
             -ReadKey (New-KeyReader 'Enter', 't', 'y', 'b', 'q', 'y') 6>&1
         (Read-AfSettings -Path $script:Path).Style | Should -Be 'Plain'
-        $null = Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
+        $null = Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good `
             -ReadKey (New-KeyReader 't', 'y', 'b', 'q', 'y') 6>&1
         (Read-AfSettings -Path $script:Path).Style | Should -Be 'Branded'
     }
 
     It 'keep -Plain to this run: the saved style does not change' {
-        $null = Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good -Plain `
+        $null = Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $script:Good -Plain `
             -ReadKey (New-KeyReader 'Enter', 'q', 'y') 6>&1
         (Read-AfSettings -Path $script:Path).Style | Should -Be 'Branded'
     }
@@ -317,13 +330,89 @@ Describe 'Menus in the Branded look' {
             @{ NoColor = ''; Term = ''; SupportsVt = $false; OutputRedirected = $false; Width = 80; Height = 25 }
             @{ NoColor = ''; Term = 'dumb'; SupportsVt = $true; OutputRedirected = $false; Width = 80; Height = 25 }
         )
+        # Key 8 opens the logs folder: a fake opener records it, so no real File Explorer window opens.
+        $opened = [System.Collections.ArrayList]::new()
+        $openFolder = { param($p) $null = $opened.Add($p) }.GetNewClosure()
         foreach ($facts in $consoles) {
             Remove-Item $script:Path -ErrorAction SilentlyContinue
             # Mode, Settings and its style switch, About with both pages, Network, Clean up, Office and Outlook, Reports with no report yet, a scan, quit.
-            $keys = New-KeyReader 'Enter', '8', '5', 'b', '9', 'w', 'Escape', 'l', 'Escape', 'b', '3', 'b', '4', 'b', '5', 'b', '6', '1', 'b', '1', 'x', 'q', 'y'
-            { $null = Invoke-AfMainMenu -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $facts -ReadKey $keys 6>&1 } | Should -Not -Throw
+            $keys = New-KeyReader 'Enter', '8', '2', 'b', '9', 'w', 'Escape', 'l', 'Escape', 'b', '4', 'b', '6', 'b', '5', 'b', '2', '1', 'b', '1', 'x', 'q', 'y'
+            { $null = Invoke-AfMainMenu -OpenFolderAction $openFolder -OpenAction { } -SettingsPath $script:Path -OutputRoot $script:Runs -ScanAction $script:Scan -ConsoleFacts $facts -ReadKey $keys 6>&1 } | Should -Not -Throw
         }
         $script:Calls.Count | Should -Be 4
+        $opened.Count | Should -BeGreaterOrEqual 4
         InModuleScope AutoFixer { $script:AfUi | Should -BeNullOrEmpty }
+    }
+}
+
+Describe 'Get-AfWindowSizePlan' {
+    It 'shrinks a big window to 80x26 and keeps a tall buffer for scroll-back' {
+        $p = InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 120 -Height 30 -BufferWidth 120 -BufferHeight 9001 -MaxWidth 200 -MaxHeight 60 }
+        $p.Width | Should -Be 80
+        $p.Height | Should -Be 26
+        $p.BufferWidth | Should -Be 80
+        $p.BufferHeight | Should -Be 9001
+    }
+
+    It 'grows a small window and gives a short buffer at least 3000 rows' {
+        $p = InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 60 -Height 20 -BufferWidth 60 -BufferHeight 20 -MaxWidth 200 -MaxHeight 60 }
+        $p.Width | Should -Be 80
+        $p.Height | Should -Be 26
+        $p.BufferHeight | Should -Be 3000
+    }
+
+    It 'never asks for less than 80x25' {
+        InModuleScope AutoFixer {
+            foreach ($case in @(@(300, 100), @(80, 25), @(80, 26), @(100, 25), @(79, 60), @(200, 24))) {
+                $p = Get-AfWindowSizePlan -Width 50 -Height 10 -BufferWidth 50 -BufferHeight 10 -MaxWidth $case[0] -MaxHeight $case[1]
+                if ($p) {
+                    $p.Width | Should -BeGreaterOrEqual 80
+                    $p.Height | Should -BeGreaterOrEqual 25
+                    $p.BufferWidth | Should -BeGreaterOrEqual $p.Width
+                    $p.BufferHeight | Should -BeGreaterOrEqual $p.Height
+                }
+            }
+        }
+    }
+
+    It 'leaves the window alone when the screen cannot show 80x25' {
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 70 -Height 20 -BufferWidth 70 -BufferHeight 300 -MaxWidth 79 -MaxHeight 40 } | Should -BeNullOrEmpty
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 70 -Height 20 -BufferWidth 70 -BufferHeight 300 -MaxWidth 120 -MaxHeight 24 } | Should -BeNullOrEmpty
+    }
+
+    It 'changes nothing when the window is already right' {
+        InModuleScope AutoFixer { Get-AfWindowSizePlan -Width 80 -Height 26 -BufferWidth 80 -BufferHeight 3000 -MaxWidth 200 -MaxHeight 60 } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Set-AfConsoleSize' {
+    It 'never throws, even with no real console (Windows Terminal, CI, redirected output)' {
+        { Set-AfConsoleSize -WhatIf } | Should -Not -Throw
+    }
+}
+
+Describe 'Fixed colours in Windows PowerShell (gate 11)' {
+    It 'draws every colour as exact RGB, so a changed console palette cannot recolour the art' {
+        InModuleScope AutoFixer {
+            foreach ($name in $script:AfSgrFg.Keys) {
+                $script:AfSgrFg[$name] | Should -Match '^38;2;\d+;\d+;\d+$'
+                $script:AfSgrBg[$name] | Should -Match '^48;2;\d+;\d+;\d+$'
+            }
+            $script:AfSgrBg['Black'] | Should -Be '48;2;0;0;0'
+            # The two slots Windows PowerShell's shortcut changes keep their true colours.
+            $script:AfSgrFg['DarkYellow'] | Should -Be '38;2;193;156;0'
+            $script:AfSgrFg['DarkMagenta'] | Should -Be '38;2;136;23;152'
+        }
+    }
+
+    It 'leaves the console colours alone in tests and puts them back when the menu closes' {
+        InModuleScope AutoFixer {
+            $script:AfUi = @{ UsedVt = $false }
+            $display = [pscustomobject]@{ Style = 'Branded'; Color = 'Vt'; Tile = $true; Reason = '' }
+            Set-AfBlackConsole -Display $display -ConsoleFacts @{ Width = 80 }
+            $script:AfUi.ContainsKey('SavedColors') | Should -BeFalse
+            { Exit-AfScreen } | Should -Not -Throw
+            $script:AfUi | Should -BeNullOrEmpty
+        }
     }
 }

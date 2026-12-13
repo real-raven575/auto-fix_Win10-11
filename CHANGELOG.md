@@ -2,7 +2,20 @@
 
 Every change to Auto-Fixer, newest first. Numbers in brackets are the pull requests on GitHub.
 
-## 1.3.8 (not released yet)
+## 1.3.9 to 1.3.18 (public beta)
+
+- **Redaction**: built-in Windows words stay readable, `\\server\share` paths are hidden, and the two switches are now called *Show sensitive data on screen* and *Save sensitive data in reports*, with ON/OFF. In Standard mode an unredacted save happens once, then turns itself off. (#39)
+- **Repair log**: drops "Next step" lines that a later step already took care of, marks damage that RestoreHealth fixed later in the run as REPAIRED, catches a pending restart and always ends the log. (#38)
+- **Window launcher**: one step, no hidden window, and it stops with a message in background or SYSTEM sessions. (#37)
+- **Menus in fix-it order**: Scan, Report, Repair, then Network, Office, Clean up and Printers; Settings lists the look first, then Online, then the two sensitive-data switches. (#34)
+- **Console size**: the console window opens sized to fit the menu. (#47)
+- **Scan report**: the Branded or Plain look, from the Style setting, with a stability gauge. (#45)
+- **Battery health** (Reports, key H, and a window tile): Windows' battery report as a plain summary of safe facts. (#42)
+- `AutoFix.bat` keeps `-Plain` and `NO_COLOR` through the administrator prompt; exact colours in Windows PowerShell 5.1; the window's scan bar keeps moving while the report is saved. (#51)
+- The one-off script template: a Herd copy-back pair and a NEXT STEP box. (#49)
+- README front page, CHANGELOG, SECURITY, CONTRIBUTING and a wiki refresh. (#48)
+
+## 1.3.8
 
 - Menus explain their **[ADMIN]** and **[CHG]** tags at the bottom. Picking Technician mode now offers to turn Online on (off unless you press Y). (#27)
 

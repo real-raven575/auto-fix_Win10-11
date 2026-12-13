@@ -25,7 +25,7 @@ $script:AfGuiStatusTag = @{ Done = 'OK'; Skipped = 'WARN'; Failed = 'FAIL'; Runn
 
 $script:AfGuiScanScript = {
     # Runs in its own runspace so the window never freezes. Sends redacted events back.
-    param($ModulePath, $Days, $OutputRoot, $ShowOnScreen, $SaveUnredacted, $Sync)
+    param($ModulePath, $Days, $OutputRoot, $ShowOnScreen, $SaveUnredacted, $Sync, $Style = 'Branded')
     try {
         Import-Module $ModulePath -Force
         $redactor = New-AfRedactor -Disabled:$ShowOnScreen
@@ -42,7 +42,7 @@ $script:AfGuiScanScript = {
         $Sync.Saving = $true
         $fileRedactor = $redactor
         if (-not $redactor.Enabled) { $fileRedactor = $null }
-        $saved = Export-AutoFixerReport -Result $result -OutputRoot $OutputRoot -Redactor $fileRedactor -IncludeSensitive:$SaveUnredacted
+        $saved = Export-AutoFixerReport -Result $result -OutputRoot $OutputRoot -Redactor $fileRedactor -IncludeSensitive:$SaveUnredacted -Style $Style
         $Sync.Html = $saved.Html
         $Sync.Failed = @($result.Steps | Where-Object { $_.Status -eq 'Failed' }).Count
         $Sync.Findings = @(foreach ($f in $result.Findings) {
@@ -87,6 +87,27 @@ function Test-AfGuiSupported {
     if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return 'The Auto-Fixer window needs Windows 10 or 11.' }
     if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
         return 'The Auto-Fixer window needs a single-threaded PowerShell. Use AutoFix-GUI.bat, or start PowerShell with -STA.'
+    }
+    return $null
+}
+
+function Test-AfGuiSession {
+    # Returns $null when this PowerShell runs in a visible user session, or one line saying
+    # why not. A remote tool's background mode or a service runs in session 0, without a
+    # desktop, or as SYSTEM: nobody can see a window there, and security products treat an
+    # admin window that nobody can see as suspicious. The parameters are for the tests.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Nullable[int]] $SessionId, [Nullable[bool]] $Interactive, [string] $UserSid)
+
+    if ($null -eq $SessionId) { $SessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId }
+    if ($null -eq $Interactive) { $Interactive = [Environment]::UserInteractive }
+    if (-not $UserSid) {
+        try { $UserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+        catch { $UserSid = '' }
+    }
+    if ($SessionId -eq 0 -or -not $Interactive -or $UserSid -eq 'S-1-5-18') {
+        return "The Auto-Fixer window cannot open in a background or SYSTEM session, because nobody can see it there. Run AutoFix-GUI.bat in the signed-in user's visible session, or use AutoFix.bat for a console scan."
     }
     return $null
 }
@@ -349,7 +370,7 @@ function Update-AfGuiChrome {
 
     $Ui.StatusHost.Children.Clear()
     $add = {
-        param($glyph, $text)
+        param($glyph, $text, $value, $valueBrush)
         $p = New-Object System.Windows.Controls.StackPanel
         $p.Orientation = 'Horizontal'
         $p.Margin = '0,0,24,0'
@@ -357,6 +378,10 @@ function Update-AfGuiChrome {
         $g.Margin = '0,0,6,0'
         [void]$p.Children.Add($g)
         [void]$p.Children.Add((New-AfGuiText -Text $text -Brush 'MutedBrush' -Size 12))
+        if ($value) {
+            [void]$p.Children.Add((New-AfGuiText -Text (' ' + $value) -Brush $valueBrush -Size 12 -SemiBold))
+            $text = '{0} {1}' -f $text, $value
+        }
         [System.Windows.Automation.AutomationProperties]::SetName($p, $text)
         [void]$Ui.StatusHost.Children.Add($p)
     }
@@ -370,9 +395,10 @@ function Update-AfGuiChrome {
     $net = 'Off'
     if ($s -and $s.Online) { $net = 'On only when a step needs it (asks first)' }
     & $add 'E774' ('Internet: {0}' -f $net)
-    $red = 'redacted'
-    if ($show) { $red = 'shown on screen' }
-    & $add 'E72E' ('Sensitive data: {0}' -f $red)
+    # Same names and colours as Settings: OFF green (safe), ON red.
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive $show -SaveSensitive ($s -and $s.SaveSensitive))) {
+        & $add 'E72E' ('{0}:' -f $switch.Name) $switch.Value (@{ $true = 'Tag_FAIL_Fg'; $false = 'Tag_OK_Fg' }[$switch.On])
+    }
     $bg = 'none'
     if ($State.Scan) { $bg = 'scan' }
     if ($State.Task) { $bg = [string]$State.Task.Plan.Title }
@@ -544,6 +570,10 @@ function Invoke-AfGuiItem {
             }
             Show-AfGuiPrintersPage -Ui $Ui -State $State -Window $Ui.Window
             Show-AfGuiPage -Ui $Ui -State $State -Page 'PagePrinters' -Title $title
+        }
+        'battery' {
+            if ($State.Task) { Show-AfGuiPage -Ui $Ui -State $State -Page 'PageTask' -Title $State.Task.Plan.Title; return }
+            [void](Start-AfGuiTask -Ui $Ui -State $State -Window $Ui.Window -Plan (Get-AfGuiBatteryPlan -OutputRoot $State.OutputRoot))
         }
         'cleanup' {
             if ($State.Task) { Show-AfGuiPage -Ui $Ui -State $State -Page 'PageTask' -Title $State.Task.Plan.Title; return }
@@ -766,7 +796,18 @@ function Start-AfGuiScan {
     $saveUnredacted = $false
     if ($s.SaveSensitive) {
         $saveUnredacted = Show-AfGuiQuestion -Window $Window -Text (Get-AfGuiText 'SaveSensitive')
-        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'Keeping redaction on for saved reports.' }
+        if (-not $saveUnredacted) { Add-AfGuiActivity -Ui $Ui -Word 'INFO' -TagKey 'INFO' -Text 'This report hides sensitive data.' }
+        elseif ($s.Mode -eq 'Technician') {
+            # Technician: the setting stays on until it is turned off in Settings; each scan still asks.
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report saves sensitive data. "Save sensitive data in reports" stays ON until you turn it OFF in Settings.'
+        }
+        else {
+            # Standard: one report only. The setting turns itself off, so it never stays on by accident.
+            $s.SaveSensitive = $false
+            Save-AfGuiSettings -Ui $Ui -State $State -Window $Window
+            Sync-AfGuiSettingsPage -Ui $Ui -State $State
+            Add-AfGuiActivity -Ui $Ui -Word 'WARN' -TagKey 'WARN' -Text 'This report only saves sensitive data. "Save sensitive data in reports" is now OFF again.'
+        }
     }
 
     $sync = [hashtable]::Synchronized(@{ Events = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'; Done = $false; Saving = $false; Error = $null; Html = $null; Findings = $null; Failed = 0 })
@@ -778,8 +819,13 @@ function Start-AfGuiScan {
     [void]$ps.AddArgument([bool]$s.ShowSensitive)
     [void]$ps.AddArgument($saveUnredacted)
     [void]$ps.AddArgument($sync)
+    # The saved report takes the window's look (a -Plain run stays Plain).
+    $reportStyle = 'Branded'
+    if ($State.ForcePlain -or ($s -and $s.Style -eq 'Plain')) { $reportStyle = 'Plain' }
+    [void]$ps.AddArgument($reportStyle)
     $State.Scan = @{ PowerShell = $ps; Sync = $sync; Handle = $ps.BeginInvoke() }
     $State.SavingShown = $false
+    $State.ChecksDone = $false
 
     $Ui.ScanActivity.Items.Clear()
     $Ui.FindingsHost.Children.Clear()
@@ -797,6 +843,22 @@ function Start-AfGuiScan {
     $State.ScanTimer.Start()
 }
 
+function Get-AfGuiScanPercent {
+    <#
+    .SYNOPSIS
+        The window's scan bar. The checks fill 0 to 90%. After them, working out the
+        findings and saving the report (often 30 to 50 s) creeps from 90 toward 99%
+        with the seconds spent, so the bar never sits still at 100% (gate 13,
+        PROGRESS RULE). 100% is shown only when the report is saved.
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([double] $CheckPercent = 0, [double] $SavingSeconds = -1)
+
+    if ($SavingSeconds -lt 0) { return [int][math]::Floor(0.9 * [math]::Max(0.0, [math]::Min(100.0, $CheckPercent))) }
+    return [int](90 + [math]::Floor(9 * (1 - [math]::Exp(-$SavingSeconds / 20))))
+}
+
 function Update-AfGuiScan {
     # Runs on the window's timer: shows queued progress, then the result.
     [CmdletBinding()]
@@ -806,9 +868,11 @@ function Update-AfGuiScan {
     if (-not $scan) { $State.ScanTimer.Stop(); return }
     $e = $null
     while ($scan.Sync.Events.TryDequeue([ref]$e)) {
-        $Ui.ScanBar.Value = [double]$e.Percent
-        $Ui.ScanPercent.Text = ('{0}%' -f $e.Percent)
-        $Window.TaskbarItemInfo.ProgressValue = [double]$e.Percent / 100
+        $percent = Get-AfGuiScanPercent -CheckPercent ([double]$e.Percent)
+        if ($e.Type -ne 'StepStarted' -and $e.Index + 1 -eq $e.Total) { $State.ChecksDone = $true; $percent = 90 }
+        $Ui.ScanBar.Value = $percent
+        $Ui.ScanPercent.Text = ('{0}%' -f $percent)
+        $Window.TaskbarItemInfo.ProgressValue = $percent / 100
         if ($e.Type -eq 'StepStarted') {
             $Ui.ScanStep.Text = ('Step {0} of {1}: {2}' -f ($e.Index + 1), $e.Total, $e.Step)
             if ($null -ne $e.SecondsLeft) { $Ui.ScanTime.Text = ('About {0} s left' -f [int]$e.SecondsLeft) }
@@ -821,11 +885,20 @@ function Update-AfGuiScan {
         }
     }
     if (-not $scan.Sync.Done) {
-        if (($scan.Sync.Saving -or $Ui.ScanBar.Value -ge 100) -and -not $State.SavingShown) {
+        if (($scan.Sync.Saving -or $State.ChecksDone) -and -not $State.SavingShown) {
             # The last check is done; the findings analysis and the report still take a while.
             $State.SavingShown = $true
+            $State.SavingStart = [DateTime]::UtcNow
             $Ui.ScanStep.Text = 'All checks done. Working out the findings and saving the report. This can take up to a minute.'
-            $Ui.ScanTime.Text = ''
+        }
+        if ($State.SavingShown) {
+            # Keep the bar and the seconds moving on every tick while the report is made.
+            $seconds = ([DateTime]::UtcNow - $State.SavingStart).TotalSeconds
+            $percent = Get-AfGuiScanPercent -SavingSeconds $seconds
+            $Ui.ScanBar.Value = $percent
+            $Ui.ScanPercent.Text = ('{0}%' -f $percent)
+            $Window.TaskbarItemInfo.ProgressValue = $percent / 100
+            $Ui.ScanTime.Text = ('{0} s so far' -f [int]$seconds)
         }
         return
     }
@@ -1226,6 +1299,23 @@ function Update-AfGuiTask {
     $State.TaskBackPage = 'PageRepair'
     if ($kind -in 'measure', 'clean', 'optimize') { $State.TaskBackPage = 'PageCleanup' }
     if ($kind -like 'print*') { $State.TaskBackPage = 'PagePrinters' }
+    if ($kind -eq 'battery') {
+        $State.TaskBackPage = 'PageHome'
+        if ($result -and $result.Ok -and -not $errorText) {
+            # Same question as the console. Made only on request, in the temp folder, never in the logs.
+            $open = Show-AfGuiQuestion -Window $Window -Text ('Make and open the full battery report in your web browser?
+
+{0}' -f $script:AfBatteryFullReportWarning) -Icon 'Question'
+            if ($open) {
+                try {
+                    $full = New-AfBatteryFullReport -RunPowercfg { param($Arguments) Invoke-AfPowercfg -Arguments $Arguments }
+                    if ($full) { Invoke-Item -LiteralPath $full }
+                    else { Add-AfGuiTaskLine -Ui $Ui -Tag 'FAIL' -Text 'The full report could not be made.' }
+                }
+                catch { Add-AfGuiTaskLine -Ui $Ui -Tag 'FAIL' -Text ('The report did not open: {0}' -f $_.Exception.Message) }
+            }
+        }
+    }
     if ($kind -eq 'printfix') {
         # The console checks again after each fix; Back to Printers does the same.
         $State.PrintStale = $true
@@ -1825,6 +1915,16 @@ function Get-AfGuiSplashPlan {
     return @($herd, $autoFixer)
 }
 
+function Restore-AfGuiWindow {
+    # AutoFix-GUI.bat starts PowerShell minimized, and Windows hands that "minimized" to the
+    # first window the process shows. Bring the window back to normal size and to the front.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Window)
+
+    if ([string]$Window.WindowState -eq 'Minimized') { $Window.WindowState = 'Normal' }
+    [void]$Window.Activate()
+}
+
 function Show-AfGuiSplash {
     # Borderless start card. Any key or click skips it. Art\splash-*.png shows when TEAM
     # Creative's art is added; until then the card is text only.
@@ -1888,6 +1988,7 @@ function Show-AfGuiSplash {
     $splash.Add_MouseDown($skip)
     & $next
     $timer.Start()
+    $splash.Add_ContentRendered({ Restore-AfGuiWindow -Window $splash })
     [void]$splash.ShowDialog()
 }
 
@@ -2113,7 +2214,7 @@ function Start-AfGui {
         })
     $ui.TaskStop.Add_Click({ Request-AfGuiTaskStop -Ui $ui -State $state -Window $window })
     $ui.TaskBack.Add_Click({
-            $id = @{ PageCleanup = 'cleanup'; PagePrinters = 'printers' }[[string]$state.TaskBackPage]
+            $id = @{ PageCleanup = 'cleanup'; PagePrinters = 'printers'; PageHome = 'home' }[[string]$state.TaskBackPage]
             if (-not $id) { $id = 'repair' }
             Invoke-AfGuiItem -Ui $ui -State $state -Item @($state.AllItems | Where-Object { $_.id -eq $id })[0]
         })
@@ -2195,6 +2296,7 @@ function Start-AfGui {
     else { Invoke-AfGuiItem -Ui $ui -State $state -Item $homeItem }
     $themeTimer.Start()
     # Timers stop even if the window ends with an error, so none fires on a closed window.
+    $window.Add_ContentRendered({ Restore-AfGuiWindow -Window $window })
     try { [void]$window.ShowDialog() }
     finally { $themeTimer.Stop(); $state.ScanTimer.Stop(); $state.TaskTimer.Stop() }
 }
