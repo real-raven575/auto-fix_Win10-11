@@ -10,7 +10,7 @@ Auto-Fixer is a PowerShell app that reads a Windows PC's existing logs, finds cr
 
 **Release 1.2: SFC and DISM repairs.** Main menu item 2 brings in raven575's SFC + DISM Repair Tool v1.1 (kept unchanged in `reference/`), with the gaps from its review fixed. See [Repair system files](#repair-system-files).
 
-**Version 1.3 (current).** Now at 1.3.11. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
+**Version 1.3 (current).** Now at 1.3.12. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
 
 - **Network and domain.** Main menu item 3 clears saved network-drive passwords and checks, joins, repairs or leaves a domain. See [Network and domain](#network-and-domain).
 - **Clean up.** Main menu item 4 shows disk space used and free, runs Windows' own Disk Cleanup for your files and system files, and TRIM for SSDs or defrag for hard drives. See [Clean up](#clean-up).
@@ -23,6 +23,8 @@ What comes next is on the wiki's [What's next](docs/wiki/Whats-next.md) page.
 Easiest: double-click **`AutoFix.bat`**. It asks for administrator rights once and opens the menu with the Windows PowerShell 5.1 built into Windows 10 and 11. If you say No to the Windows prompt, it still runs and the scan skips the admin-only sources. Nothing to install.
 
 New, first version: double-click **`AutoFix-GUI.bat`** for the Auto-Fixer window. It follows your Windows light or dark mode, accent colour and high contrast theme, and runs the read-only scan, a findings viewer, Repair Windows files (SFC and DISM), Clean up (Disk Cleanup and Optimize drives), Printers (the printer check and every printer fix from the console, as buttons on each printer's card), the last report, the logs folder, Settings and About. Anything that changes the PC first shows an "Are you sure?" box that says what changes, whether it needs administrator rights and where it goes online, with a restore-point tick box for repairs (Y = Yes, N or Esc = No). Clear all print jobs asks a second time. Network and domain and Office and Outlook still run from `AutoFix.bat` for now.
+
+**Through a remote support tool:** run `AutoFix-GUI.bat` in the signed-in user's visible session. In a background, backstage or SYSTEM session nobody can see the window, so the launcher stops with a message instead (use `AutoFix.bat` there for a console scan). The launcher asks for administrator rights once, starts the window directly and never hides a window. If a security product still flags Auto-Fixer, leave the file blocked and report it to that product's vendor as a false positive. Don't turn protection off.
 
 The menu: **1** Run a (s)can, **2** (R)epair Windows files (SFC and DISM), **3** (N)etwork and domain, **4** (C)lean up, **5** (O)ffice and Outlook, **6** Pr(i)nters, **7** View the last re(p)ort, **8** Open the logs folder in E(x)plorer, **9** Se(t)tings, (A)bout and credits, (Q)uit (press A or Q; only items 1 to 9 have a number key). Technician mode adds Windows twea(k)s after About (press K). Every menu works the same way: use the arrow keys and Enter, press the item's number, or press the letter shown in brackets. **(Q)uit** is in every menu; below the main menu it asks "Are you sure?" first. **Esc** goes back in every menu (the same as **B**), quits from the main menu, and means No at any Y/N question.
 
