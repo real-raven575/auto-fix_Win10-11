@@ -22,6 +22,7 @@ Export-ModuleMember -Function @(
     'New-AfRedactor'
     'Protect-AfText'
     'Confirm-AfSaveSensitive'
+    'Get-AfSensitiveSwitch'
     'Read-AfSettings'
     'Save-AfSettings'
     'Invoke-AfMainMenu'

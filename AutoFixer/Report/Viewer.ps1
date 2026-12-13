@@ -145,8 +145,8 @@ function Get-AfReportSummaryLines {
     $admin = 'No'
     if ($Model.machine.isAdmin) { $admin = 'Yes' }
     'Scanned {0}, administrator: {1}' -f (Format-AfReportTime $Model.startedAt), $admin
-    if ($Model.redacted) { 'Sensitive data: redacted' }
-    else { 'NOT redacted - handle with care' }
+    if ($Model.redacted) { 'Sensitive data: hidden' }
+    else { 'Sensitive data: SHOWN - handle with care' }
 }
 
 # The widest list line that fits a full-width menu box (columns 10-79); Signatures.Tests holds every title to it.
