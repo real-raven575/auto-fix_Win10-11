@@ -148,6 +148,50 @@ function Enable-AfVirtualTerminal {
     catch { return $false }
 }
 
+function Get-AfWindowSizePlan {
+    # The window size for the menu: the 80x25 screen plus one row for the cursor.
+    # Returns $null when nothing should change. Never asks for less than 80x25,
+    # and keeps a tall buffer so long SFC and DISM output can still be scrolled back.
+    [CmdletBinding()]
+    param(
+        [int] $Width,
+        [int] $Height,
+        [int] $BufferWidth,
+        [int] $BufferHeight,
+        [int] $MaxWidth,
+        [int] $MaxHeight
+    )
+
+    $wantWidth = 80
+    $wantHeight = 26
+    # The screen cannot show 80x25 at all: leave the window alone (the text look takes over).
+    if ($MaxWidth -lt 80 -or $MaxHeight -lt 25) { return $null }
+    if ($MaxHeight -lt $wantHeight) { $wantHeight = $MaxHeight }
+    $newBufferHeight = [Math]::Max($BufferHeight, 3000)
+    if ($Width -eq $wantWidth -and $Height -eq $wantHeight -and $BufferWidth -eq $wantWidth -and $BufferHeight -ge 3000) { return $null }
+    return [pscustomobject]@{ Width = $wantWidth; Height = $wantHeight; BufferWidth = $wantWidth; BufferHeight = $newBufferHeight }
+}
+
+function Set-AfConsoleSize {
+    # Sizes the console window to fit the menu. Windows Terminal ignores this, so any
+    # failure is quiet: the window keeps its own size and the menu still works.
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $ui = $Host.UI.RawUI
+        $plan = Get-AfWindowSizePlan -Width $ui.WindowSize.Width -Height $ui.WindowSize.Height -BufferWidth $ui.BufferSize.Width -BufferHeight $ui.BufferSize.Height -MaxWidth $ui.MaxPhysicalWindowSize.Width -MaxHeight $ui.MaxPhysicalWindowSize.Height
+        if (-not $plan -or -not $PSCmdlet.ShouldProcess('console window', ('size {0}x{1}' -f $plan.Width, $plan.Height))) { return }
+        $window = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.Width, $plan.Height
+        $buffer = New-Object System.Management.Automation.Host.Size -ArgumentList $plan.BufferWidth, $plan.BufferHeight
+        # The buffer must always be at least as wide and tall as the window, so the order matters.
+        if ($ui.BufferSize.Width -lt $plan.Width) { $ui.BufferSize = $buffer; $ui.WindowSize = $window }
+        else { $ui.WindowSize = $window; $ui.BufferSize = $buffer }
+    }
+    catch { Write-Verbose ('Window size left as it was: {0}' -f $_.Exception.Message) }
+}
+
 function Get-AfConsoleFacts {
     # What the console in front of the user can do right now.
     [CmdletBinding()]
@@ -326,6 +370,36 @@ function Add-AfBox {
     if ($Title) { Set-AfText -Screen $Screen -Row $Top -Col ($Left + 2) -Text (' {0} ' -f $Title.ToUpperInvariant()) -Fg $Accent }
 }
 
+# Info lines as the menu box shows them: lines that already fit keep their own spacing;
+# longer ones are wrapped to the box width.
+function Get-AfMenuInfoLines {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string[]] $Info = @(),
+        # The box's right column: 51 with the "What this does" panel, 79 without.
+        [int] $Right = 79
+    )
+    $width = $Right - 2 - 3
+    foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } }
+}
+
+# Rows a menu needs inside its box: info lines, a blank line after them, one per item and
+# one per divider. The box has 14 rows (7 to 20); anything past that is cut off.
+function Get-AfMenuRowCount {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [object[]] $Items = @(),
+        [string[]] $Info = @(),
+        [int] $Right = 79
+    )
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $Right)
+    $rows = $infoLines.Count + $Items.Count + @($Items | Where-Object { $_.Divider }).Count
+    if ($infoLines.Count) { $rows++ }
+    return $rows
+}
+
 function Add-AfDivider {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Screen, [int] $Row, [int] $Left, [int] $Right, [string] $Frame = 'DarkCyan')
@@ -338,7 +412,7 @@ function Add-AfBannerArea {
     <#
     .SYNOPSIS
         Rows 1-4: the banner with the mode badge, then the strip with administrator
-        rights, the Online switch and redaction. Branded adds the icon on the left.
+        rights, the Online switch and the two sensitive-data switches. Branded adds the icon on the left.
     #>
     [CmdletBinding()]
     param(
@@ -347,7 +421,8 @@ function Add-AfBannerArea {
         [string] $Style = 'Branded',
         [bool] $IsAdmin,
         [bool] $Online,
-        [bool] $Redacted = $true
+        [bool] $Redacted = $true,
+        [bool] $ReportsRedacted = $true
     )
 
     $g = $script:AfGlyph
@@ -378,29 +453,29 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
-    $parts = @(
-        @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = @('OFF', 'ON')[[int]$Redacted]; Warn = -not $Redacted }
-    )
+    $parts = @(@{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Color = @('White', 'Yellow')[[int]$Online] })
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted))) {
+        $parts += @{ Name = ('{0}: ' -f $switch.Short); Value = $switch.Value; Color = $switch.Color }
+    }
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
         $col += 3
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Name -Fg 'Gray'
         $col += $part.Name.Length
-        $color = 'White'
-        if ($part.Warn) { $color = 'Yellow' }
-        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $color
+        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $part.Color
         $col += $part.Value.Length
     }
 }
 
 function Add-AfFooter {
     # Row 22 is a line; row 23 lists the keys. -EscapeLabel is what Esc does here.
+    # -Legend (what the [ADMIN] and [CHG] tags mean) sits in the line, like a box title.
     [CmdletBinding()]
-    param([Parameter(Mandatory)] [hashtable] $Screen, [string] $EscapeLabel, [string] $Frame = 'DarkCyan', [string] $Accent = 'Cyan')
+    param([Parameter(Mandatory)] [hashtable] $Screen, [string] $EscapeLabel, [string] $Frame = 'DarkCyan', [string] $Accent = 'Cyan', [string] $Legend)
 
     $g = $script:AfGlyph
     Set-AfText -Screen $Screen -Row 22 -Col 2 -Text ([string]$g.H * 78) -Fg $Frame
+    if ($Legend -and $Legend.Length -le 74) { Set-AfText -Screen $Screen -Row 22 -Col 4 -Text (' {0} ' -f $Legend) -Fg 'Gray' }
     $keys = @(@(('[{0}{1}]' -f $g.Up, $g.Down), 'Move'), @('[Enter]', 'Select'), @('[1-9]', 'Pick'))
     # On the main menu Esc quits, which [Q] already says.
     if ($EscapeLabel -and $EscapeLabel -ne 'Quit') { $keys += , @('[Esc]', $EscapeLabel) }
@@ -503,13 +578,14 @@ function Get-AfUiState {
     [CmdletBinding()]
     param()
 
-    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true }
+    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true; ReportsRedacted = $true }
     $ui = $script:AfUi
     if ($ui) {
         $state.IsAdmin = [bool]$ui.IsAdmin
         if ($ui.Settings) {
             $state.Online = [bool]$ui.Settings.Online
             $state.Redacted = -not [bool]$ui.Settings.ShowSensitive
+            $state.ReportsRedacted = -not [bool]$ui.Settings.SaveSensitive
         }
     }
     return $state
@@ -523,7 +599,7 @@ function Show-AfWorkTop {
 
     $state = Get-AfUiState
     $screen = New-AfScreen
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Write-AfScreen -Screen $screen -Display $Display -WorkTop
 }
 
@@ -577,6 +653,23 @@ function Show-AfSplash {
     catch { Write-Verbose 'No keyboard to wait for.' }
 }
 
+function Get-AfTagLegend {
+    <#
+    .SYNOPSIS
+        One line that explains the [ADMIN] and [CHG] tags, naming only the tags the
+        menu's items show. Empty when no item has a tag.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)] [object[]] $Items)
+
+    $tags = (@($Items | ForEach-Object { [string]$_.Tags }) -join ' ')
+    $parts = @()
+    if ($tags -match '\[ADMIN\]') { $parts += '[ADMIN] needs administrator rights' }
+    if ($tags -match '\[CHG\]') { $parts += '[CHG] changes this PC (asks first)' }
+    return ($parts -join '   ')
+}
+
 function New-AfMenuScreen {
     <#
     .SYNOPSIS
@@ -606,16 +699,12 @@ function New-AfMenuScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
 
     $right = $BoxRight
     if ($ItemInfo) { $right = 51 }
-    $width = $right - 2 - 3
-    # Lines that already fit keep their own spacing; longer ones are wrapped.
-    $infoLines = @(foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } })
-    $dividers = @($Items | Where-Object { $_.Divider }).Count
-    $rows = $infoLines.Count + $Items.Count + $dividers
-    if ($infoLines.Count) { $rows++ }
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $right)
+    $rows = Get-AfMenuRowCount -Items $Items -Info $Info -Right $right
     $bottom = [math]::Min(21, [math]::Max(17, 6 + $rows + 1))
     Add-AfBox -Screen $screen -Top 6 -Left 2 -Bottom $bottom -Right $right -Title $Title -Frame $theme.Frame -Accent $theme.Accent
 
@@ -644,6 +733,13 @@ function New-AfMenuScreen {
         else {
             Set-AfText -Screen $screen -Row $row -Col $col -Text $label -Fg $color
             $length = $label.Length
+        }
+        if ($null -ne $Items[$i].Switch) {
+            # An on/off switch: OFF in green (safe), ON in red.
+            $value = @('OFF', 'ON')[[int][bool]$Items[$i].Switch]
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length) -Text ': ' -Fg $color
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length + 2) -Text $value -Fg (@('Green', 'Red')[[int][bool]$Items[$i].Switch])
+            $length += 2 + $value.Length
         }
         if ($Items[$i].Tags) { Set-AfText -Screen $screen -Row $row -Col ($col + $length + 3) -Text $Items[$i].Tags -Fg 'DarkGray' }
         $row++
@@ -674,7 +770,7 @@ function New-AfMenuScreen {
         Clear-AfArea -Screen $screen -Top 8 -Left 59 -Bottom 16 -Right 76
         Add-AfPixelArt -Screen $screen -Pixels $script:AfWrenchArt -Row 8 -Col 59
     }
-    Add-AfFooter -Screen $screen -EscapeLabel $EscapeLabel -Frame $theme.Frame -Accent $theme.Accent
+    Add-AfFooter -Screen $screen -EscapeLabel $EscapeLabel -Frame $theme.Frame -Accent $theme.Accent -Legend (Get-AfTagLegend -Items $Items)
     if ($Display.Style -eq 'Branded' -and $Display.Tile) {
         $spots = $script:AfFaceSpots[$Kind]
         if ($Kind -eq 'Main' -and $Mode -eq 'Technician') { $spots = $script:AfFaceSpots.Technician }

@@ -3,9 +3,9 @@
 
 # Fixes the menu can run, so the report says where to find them.
 $script:AfFixMenuLabels = @{
-    'FIX-SFC'          = 'main menu 2, Repair system files: S'
-    'FIX-DISM-RESTORE' = 'main menu 2, Repair system files: R'
-    'FIX-SPOOLER'      = 'main menu 6, Printers: R'
+    'FIX-SFC'          = 'main menu 3, Repair system files: S'
+    'FIX-DISM-RESTORE' = 'main menu 3, Repair system files: R'
+    'FIX-SPOOLER'      = 'main menu 7, Printers: R'
 }
 
 function ConvertTo-AfReportModel {
@@ -143,11 +143,11 @@ function Get-AfHtmlReport {
     $findingCount = @($Model.findings).Count
     $headline = 'No known problems found in the last {0} days.' -f $Model.days
     if ($findingCount -gt 0) { $headline = '{0} problem(s) found in the last {1} days.' -f $findingCount, $Model.days }
-    $redactedHtml = '<strong class="bad">redacted</strong>'
+    $redactedHtml = '<strong class="ok">hidden</strong>'
     $alert = ''
     if (-not $Model.redacted) {
-        $redactedHtml = '<strong class="bad">NOT redacted</strong>'
-        $alert = '<div class="alert">NOT redacted - handle this file with care. It holds real names, serial numbers and addresses.</div>'
+        $redactedHtml = '<strong class="bad">SHOWN</strong>'
+        $alert = '<div class="alert">Sensitive data SHOWN - handle this file with care. It holds real names, serial numbers and addresses.</div>'
     }
     $adminHtml = '<strong class="warn">No</strong>'
     if ($Model.machine.isAdmin) { $adminHtml = '<strong class="ok">Yes</strong>' }

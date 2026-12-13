@@ -63,11 +63,10 @@ function Invoke-Scan([bool] $ShowOnScreen, [bool] $SaveUnredacted, [int] $ScanDa
 
     Write-Host ''
     Write-Host '  Auto-Fixer - scan only, nothing will be changed' -ForegroundColor Cyan
-    $screenState = 'redacted'
-    if ($ShowOnScreen) { $screenState = 'SHOWN on screen' }
-    $fileState = 'redacted'
-    if ($SaveUnredacted) { $fileState = 'NOT redacted' }
-    Write-Host ('  Sensitive data: {0}; saved reports: {1}' -f $screenState, $fileState) -ForegroundColor DarkGray
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive $ShowOnScreen -SaveSensitive $SaveUnredacted)) {
+        Write-Host ('  {0}: ' -f $switch.Name) -ForegroundColor DarkGray -NoNewline
+        Write-Host $switch.Value -ForegroundColor $switch.Color
+    }
     Write-Host ''
 
     $result = Invoke-AutoFixerScan -Days $ScanDays -Redactor $redactor
@@ -103,9 +102,11 @@ if ($Gui) {
         Write-Host '  The Auto-Fixer window files load.' -ForegroundColor Green
         exit 0
     }
+    $why = Test-AfGuiSession
+    if ($why) { Write-Host ('  {0}' -f $why) -ForegroundColor Yellow; exit 2 }
     try { Start-AfGui -SettingsPath $SettingsPath -OutputRoot $OutputRoot -Days $Days -Plain:$Plain }
     catch {
-        # AutoFix-GUI.bat hides this console, so say it in a message box too.
+        # AutoFix-GUI.bat starts this console minimized, so say it in a message box too.
         $message = 'The Auto-Fixer window stopped with an error: {0}' -f $_.Exception.Message
         Write-Host ('  {0}' -f $message) -ForegroundColor Yellow
         try {
@@ -124,9 +125,13 @@ try { $interactive = -not [Console]::IsInputRedirected } catch { $interactive = 
 
 if ($NoMenu -or -not $interactive) {
     $includeSensitive = $false
-    if ($SaveSensitive) {
+    if ($SaveSensitive -and -not $interactive) {
+        # No one at the keyboard can answer "Are you sure?" (remote or scheduled runs), so never save real values.
+        Write-Host '  -SaveSensitive needs a person at the keyboard. Saved reports hide sensitive data.' -ForegroundColor Yellow
+    }
+    elseif ($SaveSensitive) {
         $includeSensitive = Confirm-AfSaveSensitive
-        if (-not $includeSensitive) { Write-Host '  Keeping redaction on for saved reports.' -ForegroundColor Yellow }
+        if (-not $includeSensitive) { Write-Host '  Saved reports hide sensitive data.' -ForegroundColor Yellow }
     }
     # No menu: the report takes the look saved in settings.json (read only, never rewritten), or Plain with -Plain.
     $noMenuStyle = 'Branded'
@@ -142,6 +147,8 @@ if ($NoMenu -or -not $interactive) {
 if ($ShowSensitive -or $SaveSensitive) {
     Write-Host '  -ShowSensitive and -SaveSensitive only apply with -NoMenu. In the menu, use Settings.' -ForegroundColor Yellow
 }
+# Fit the window to the 80x25 menu (classic console only; Windows Terminal keeps its own size).
+Set-AfConsoleSize
 Invoke-AfMainMenu -SettingsPath $SettingsPath -OutputRoot $OutputRoot -Plain:$Plain -ScanAction {
     param([bool] $ShowOnScreen, [bool] $SaveUnredacted, [string] $Style = 'Branded')
     Invoke-Scan -ShowOnScreen $ShowOnScreen -SaveUnredacted $SaveUnredacted -ScanDays $Days -ReportRoot $OutputRoot -OpenReport $Open.IsPresent -Style $Style
