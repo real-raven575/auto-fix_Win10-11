@@ -42,21 +42,25 @@ Describe 'Get-AfClassicMenuState' {
 }
 
 Describe 'Set-AfClassicMenuKey and Test-AfClassicMenuKey (real registry, throwaway key)' {
-    BeforeAll { $script:Root = 'HKCU:\Software\AutoFixer-Pester-{0}' -f [guid]::NewGuid().ToString('N') }
-    AfterAll { Remove-Item -LiteralPath $script:Root -Recurse -Force -ErrorAction SilentlyContinue }
+    BeforeAll {
+        $script:Base = 'HKCU:\Software\AutoFixer-Pester-{0}' -f [guid]::NewGuid().ToString('N')
+        # Two throwaway keys stand in for the two real CLSID keys.
+        $script:Root = @((Join-Path $script:Base 'old-menu'), (Join-Path $script:Base 'new-menu'))
+    }
+    AfterAll { Remove-Item -LiteralPath $script:Base -Recurse -Force -ErrorAction SilentlyContinue }
 
-    It 'adds the key with an empty default value, reads it back, and removes it' -Skip:($env:OS -ne 'Windows_NT') {
+    It 'adds both keys with an empty default value, reads them back, and removes them' -Skip:($env:OS -ne 'Windows_NT') {
         InModuleScope AutoFixer -Parameters @{ Root = $script:Root } {
             param($Root)
             Test-AfClassicMenuKey -Root $Root | Should -BeFalse
             Set-AfClassicMenuKey -On $true -Root $Root
             Test-AfClassicMenuKey -Root $Root | Should -BeTrue
-            (Get-Item -LiteralPath (Join-Path $Root 'InprocServer32')).GetValue('', $null) | Should -BeExactly ''
+            foreach ($r in $Root) { (Get-Item -LiteralPath (Join-Path $r 'InprocServer32')).GetValue('', $null) | Should -BeExactly '' }
             # Running it twice is safe.
             Set-AfClassicMenuKey -On $true -Root $Root
             Test-AfClassicMenuKey -Root $Root | Should -BeTrue
             Set-AfClassicMenuKey -On $false -Root $Root
-            Test-Path -LiteralPath $Root | Should -BeFalse
+            foreach ($r in $Root) { Test-Path -LiteralPath $r | Should -BeFalse }
             # Undo when there is nothing to undo is safe too.
             Set-AfClassicMenuKey -On $false -Root $Root
         }
@@ -65,9 +69,31 @@ Describe 'Set-AfClassicMenuKey and Test-AfClassicMenuKey (real registry, throwaw
     It 'does not count a key without a default value as on' -Skip:($env:OS -ne 'Windows_NT') {
         InModuleScope AutoFixer -Parameters @{ Root = $script:Root } {
             param($Root)
-            $null = New-Item -Path (Join-Path $Root 'InprocServer32') -Force
+            foreach ($r in $Root) { $null = New-Item -Path (Join-Path $r 'InprocServer32') -Force }
             Test-AfClassicMenuKey -Root $Root | Should -BeFalse
-            Remove-Item -LiteralPath $Root -Recurse -Force
+            Set-AfClassicMenuKey -On $false -Root $Root
+        }
+    }
+
+    It 'counts only the first key (Auto-Fixer 1.3.8 and older) as off, and adds the missing one' -Skip:($env:OS -ne 'Windows_NT') {
+        InModuleScope AutoFixer -Parameters @{ Root = $script:Root } {
+            param($Root)
+            Set-AfClassicMenuKey -On $true -Root $Root[0]
+            Test-AfClassicMenuKey -Root $Root | Should -BeFalse
+            Set-AfClassicMenuKey -On $true -Root $Root
+            Test-AfClassicMenuKey -Root $Root | Should -BeTrue
+            Set-AfClassicMenuKey -On $false -Root $Root
+        }
+    }
+}
+
+Describe 'Classic menu keys' {
+    It 'covers both the 2021 menu and the Nov 2026 menu, in HKCU only' {
+        InModuleScope AutoFixer {
+            $script:AfClassicMenuKeys | Should -HaveCount 2
+            $script:AfClassicMenuKeys[0] | Should -Match '\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2\}$'
+            $script:AfClassicMenuKeys[1] | Should -Match '\{51668040-5e31-4023-bbe3-149163bd80f1\}$'
+            foreach ($k in $script:AfClassicMenuKeys) { $k | Should -Match '^HKCU:\\Software\\Classes\\CLSID\\' }
         }
     }
 }
@@ -114,23 +140,42 @@ Describe 'Invoke-AfClassicMenuTweak' {
         @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*-tweaks.log' -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
 
-    It 'turns the classic menu on after Y, restarts Explorer after a second Y, and logs both' {
+    It 'turns the classic menu on after Y, restarts Explorer after a second Y, and says OK only after a third Y on screen' {
         $f = New-FakeTweak -On $false
         $root = Join-Path $TestDrive 'on'
-        InModuleScope AutoFixer -Parameters @{ S = $script:Tech; Root = $root; F = $f; Keys = (New-KeyReader 'y', 'y') } {
+        InModuleScope AutoFixer -Parameters @{ S = $script:Tech; Root = $root; F = $f; Keys = (New-KeyReader 'y', 'y', 'y') } {
             param($S, $Root, $F, $Keys)
-            $r = Invoke-AfClassicMenuTweak -Settings $S -OutputRoot $Root -ReadKey $Keys -GetBuild { 22631 } -TestKey $F.TestKey -SetKey $F.SetKey -SameUser { $true } -RestartExplorer $F.Restart 6>$null
+            $r = Invoke-AfClassicMenuTweak -Settings $S -OutputRoot $Root -ReadKey $Keys -GetBuild { 22631 } -GetBuildFull { '26300.10251' } -TestKey $F.TestKey -SetKey $F.SetKey -SameUser { $true } -RestartExplorer $F.Restart 6>$null
             $r.Tag | Should -Be 'OK'
-            $r.Detail | Should -Match 'Classic right-click menu is on'
+            $r.Detail | Should -Match 'Classic right-click menu is on \(checked on screen\)'
         }
         @($f.State.Calls) | Should -Be @('set True', 'restart')
         $log = @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*-tweaks.log')
         $log.Count | Should -Be 1
         $text = Get-Content -LiteralPath $log[0].FullName -Raw
+        $text | Should -Match 'Windows   : build 26300\.10251'
         $text | Should -Match 'Before    : Windows 11 menu'
         $text | Should -Match 'add HKCU\\Software\\Classes\\CLSID\\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2\}\\InprocServer32'
-        $text | Should -Match 'OK     Classic right-click menu is on'
+        $text | Should -Match 'add HKCU\\Software\\Classes\\CLSID\\\{51668040-5e31-4023-bbe3-149163bd80f1\}\\InprocServer32'
+        $text | Should -Match 'OK     Keys added and read back'
         $text | Should -Match 'File Explorer restarted'
+        $text | Should -Match 'OK     Classic right-click menu is on \(checked on screen\)'
+    }
+
+    It 'reports NO EFFECT, not OK, when the menu has not changed on screen' {
+        $f = New-FakeTweak -On $false
+        $root = Join-Path $TestDrive 'noeffect'
+        InModuleScope AutoFixer -Parameters @{ S = $script:Tech; Root = $root; F = $f; Keys = (New-KeyReader 'y', 'y', 'n') } {
+            param($S, $Root, $F, $Keys)
+            $r = Invoke-AfClassicMenuTweak -Settings $S -OutputRoot $Root -ReadKey $Keys -GetBuild { 26300 } -GetBuildFull { '26300.10251' } -TestKey $F.TestKey -SetKey $F.SetKey -SameUser { $true } -RestartExplorer $F.Restart 6>$null
+            $r.Tag | Should -Be 'NO EFFECT'
+            $r.Detail | Should -Match 'still shows the same menu'
+        }
+        # The keys are left in place; running it again removes them.
+        $f.State.On | Should -BeTrue
+        $text = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $root -Recurse -Filter '*-tweaks.log')[0].FullName -Raw
+        $text | Should -Match 'NO EFFECT The registry change is in place'
+        $text | Should -Not -Match 'checked on screen'
     }
 
     It 'undoes it when it is on, and leaves Explorer alone on N' {
@@ -140,7 +185,7 @@ Describe 'Invoke-AfClassicMenuTweak' {
             param($S, $Root, $F, $Keys)
             $r = Invoke-AfClassicMenuTweak -Settings $S -OutputRoot $Root -ReadKey $Keys -GetBuild { 22631 } -TestKey $F.TestKey -SetKey $F.SetKey -SameUser { $true } -RestartExplorer $F.Restart 6>$null
             $r.Tag | Should -Be 'OK'
-            $r.Detail | Should -Match 'Windows 11 right-click menu is back'
+            $r.Detail | Should -Match 'Keys removed and read back\. Not checked on screen yet'
         }
         @($f.State.Calls) | Should -Be @('set False')
         $text = Get-Content -LiteralPath (Get-ChildItem -LiteralPath $root -Recurse -Filter '*-tweaks.log')[0].FullName -Raw
