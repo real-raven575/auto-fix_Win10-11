@@ -8,13 +8,13 @@ Auto-Fixer is a PowerShell app that reads a Windows PC's existing logs, finds cr
 
 **M2: menu and user modes.** A console menu, a first-launch choice between Standard and Technician mode, and `settings.json`.
 
-**Release 1.2: SFC and DISM repairs.** Main menu item 2 brings in raven575's SFC + DISM Repair Tool v1.1 (kept unchanged in `reference/`), with the gaps from its review fixed. See [Repair system files](#repair-system-files).
+**Release 1.2: SFC and DISM repairs.** Main menu item 3 brings in raven575's SFC + DISM Repair Tool v1.1 (kept unchanged in `reference/`), with the gaps from its review fixed. See [Repair system files](#repair-system-files).
 
-**Version 1.3 (current).** Now at 1.3.8. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
+**Version 1.3 (current).** Now at 1.3.14. A store release comes after vCGE's. Adds Network and domain, Clean up, the results viewer, Office and Outlook, Printers, the sign-in check and the Auto-Fixer window (part 1).
 
-- **Network and domain.** Main menu item 3 clears saved network-drive passwords and checks, joins, repairs or leaves a domain. See [Network and domain](#network-and-domain).
-- **Clean up.** Main menu item 4 shows disk space used and free, runs Windows' own Disk Cleanup for your files and system files, and TRIM for SSDs or defrag for hard drives. See [Clean up](#clean-up).
-- **Printers.** Checks printers and queues, finds duplicate printers and adds a printer. See [Printers](#printers).
+- **Network and domain.** Main menu item 4 clears saved network-drive passwords and checks, joins, repairs or leaves a domain. See [Network and domain](#network-and-domain).
+- **Clean up.** Main menu item 6 shows disk space used and free, runs Windows' own Disk Cleanup for your files and system files, and TRIM for SSDs or defrag for hard drives. See [Clean up](#clean-up).
+- **Printers.** Main menu item 7 checks printers and queues, finds duplicate printers and adds a printer. See [Printers](#printers).
 
 What comes next is on the wiki's [What's next](docs/wiki/Whats-next.md) page.
 
@@ -24,12 +24,14 @@ Easiest: double-click **`AutoFix.bat`**. It asks for administrator rights once a
 
 New, first version: double-click **`AutoFix-GUI.bat`** for the Auto-Fixer window. It follows your Windows light or dark mode, accent colour and high contrast theme, and runs the read-only scan, a findings viewer, Repair Windows files (SFC and DISM), Clean up (Disk Cleanup and Optimize drives), Printers (the printer check and every printer fix from the console, as buttons on each printer's card), the last report, the logs folder, Settings and About. Anything that changes the PC first shows an "Are you sure?" box that says what changes, whether it needs administrator rights and where it goes online, with a restore-point tick box for repairs (Y = Yes, N or Esc = No). Clear all print jobs asks a second time. Network and domain and Office and Outlook still run from `AutoFix.bat` for now.
 
-The menu: **1** Run a (s)can, **2** (R)epair Windows files (SFC and DISM), **3** (N)etwork and domain, **4** (C)lean up, **5** (O)ffice and Outlook, **6** Pr(i)nters, **7** View the last re(p)ort, **8** Open the logs folder in E(x)plorer, **9** Se(t)tings, (A)bout and credits, (Q)uit (press A or Q; only items 1 to 9 have a number key). Technician mode adds Windows twea(k)s after About (press K). Every menu works the same way: use the arrow keys and Enter, press the item's number, or press the letter shown in brackets. **(Q)uit** is in every menu; below the main menu it asks "Are you sure?" first. **Esc** goes back in every menu (the same as **B**), quits from the main menu, and means No at any Y/N question.
+**Through a remote support tool:** run `AutoFix-GUI.bat` in the signed-in user's visible session. In a background, backstage or SYSTEM session nobody can see the window, so the launcher stops with a message instead (use `AutoFix.bat` there for a console scan). The launcher asks for administrator rights once, starts the window directly and never hides a window. If a security product still flags Auto-Fixer, leave the file blocked and report it to that product's vendor as a false positive. Don't turn protection off.
+
+The menu follows the order of a fix: **1** Run a (s)can, **2** View the last re(p)ort, **3** (R)epair Windows files (SFC and DISM); then one item per problem area, **4** (N)etwork and domain, **5** (O)ffice and Outlook, **6** (C)lean up, **7** Pr(i)nters; then **8** Open the logs folder in E(x)plorer, **9** Se(t)tings, (A)bout and credits, (Q)uit (press A or Q; only items 1 to 9 have a number key). Technician mode adds Windows twea(k)s after About (press K). Every submenu lists what only looks first, then the fixes, lightest first, with a line between the groups; each item keeps its letter. Every menu works the same way: use the arrow keys and Enter, press the item's number, or press the letter shown in brackets. **(Q)uit** is in every menu; below the main menu it asks "Are you sure?" first. **Esc** goes back in every menu (the same as **B**), quits from the main menu, and means No at any Y/N question.
 
 - **First launch** asks for the mode. **Standard** (press Enter) is recommended: it explains each step and asks before any change. **Technician** is for experienced users and runs repairs such as SFC and DISM from one plan screen; it shows a warning and needs **Y**, then offers to turn **Online** on (off unless you press **Y**), since DISM RestoreHealth repairs more with Windows Update. Menus explain their tags at the bottom: **[ADMIN]** needs administrator rights, **[CHG]** changes this PC and asks first. Steps that delete data, are permanent or go online warn in both modes.
 - **Screen style.** Branded is the default: the Auto-Fixer banner, a start screen and Wrench art. **Plain** shows the same screens without the art; pick it under Settings or start with `-Plain` for one run. With `NO_COLOR` set, or a console without VT support, the screens are drawn Plain without the background pattern. A window smaller than 80x25, redirected output or `TERM=dumb` gets the simple text screens.
-- **Settings** changes the mode, the screen style and three switches, all off by default: show sensitive data on screen (no prompt), save reports without redaction (warns, and every scan asks Y/N again before saving real values), and go online when a step needs it (warns and lists the only places it may contact).
-- **Viewing results.** Main menu **7** shows the newest scan right in the console, with no web browser needed (handy over remote sessions): a summary with the count at each severity, the findings worst first, and for each one its explanation, suggested fixes and evidence. The same menu opens the saved report in a browser or picks one of the last 9 scans. After a scan, press **V** to view its results straight away. The viewer reads the saved scan file only (`AF-...-scan.json`, or `results.json` from older versions), so it shows exactly what was saved, redacted unless you chose otherwise. With *Show sensitive data on screen* on (the banner says Redaction: OFF), each finding and log entry line also names the crashing app or service (for example `An app keeps crashing (11): chrome.exe 6, Teams.exe 5`), so you can see what is crashing without opening each one; with redaction on, the lines stay as before.
+- **Settings** changes the mode, the screen style and three switches, all off by default: **Show sensitive data on screen** (no prompt) and **Save sensitive data in reports** (warns, asks Y/N again before the scan saves real values, and in Standard turns itself off after that one report; in Technician it stays on until you turn it off, and every scan still asks), and go online when a step needs it (warns and lists the only places it may contact).
+- **Viewing results.** Main menu **2** shows the newest scan right in the console, with no web browser needed (handy over remote sessions): a summary with the count at each severity, the findings worst first, and for each one its explanation, suggested fixes and evidence. The same menu opens the saved report in a browser or picks one of the last 9 scans. After a scan, press **V** to view its results straight away. The viewer reads the saved scan file only (`AF-...-scan.json`, or `results.json` from older versions), so it shows exactly what was saved, redacted unless you chose otherwise. With *Show sensitive data on screen* on (the strip under the banner says Show sensitive: ON in red), each finding and log entry line also names the crashing app or service (for example `An app keeps crashing (11): chrome.exe 6, Teams.exe 5`), so you can see what is crashing without opening each one; with redaction on, the lines stay as before.
 - Choices are saved in `settings.json` next to `Start-AutoFixer.ps1`. It holds only the mode, the screen style and the switches, never names, serials or keys. A damaged file is renamed to `settings.json.bad` and you are asked for the mode again.
 
 Or from an elevated PowerShell window (Windows PowerShell 5.1 or PowerShell 7) on Windows 10 or 11:
@@ -40,37 +42,39 @@ Or from an elevated PowerShell window (Windows PowerShell 5.1 or PowerShell 7) o
 .\Start-AutoFixer.ps1 -NoMenu                  # one scan of the last 14 days, no menu
 .\Start-AutoFixer.ps1 -NoMenu -Days 30 -Open
 .\Start-AutoFixer.ps1 -NoMenu -ShowSensitive   # real values on screen only, no prompt
-.\Start-AutoFixer.ps1 -NoMenu -SaveSensitive   # real values in saved reports, after a one-key Y/N "are you sure?" warning
+.\Start-AutoFixer.ps1 -NoMenu -SaveSensitive   # real values in saved reports, after a one-key Y/N "are you sure?" warning (refused when no one is at the keyboard)
 .\Start-AutoFixer.ps1 -ShowLastReport          # the newest saved scan as plain text, then exit (Enter-PSSession, scripts)
 .\Start-AutoFixer.ps1 -ShowLastReport -RunId 20261029-233547Z
 ```
 
 `-NoMenu` ignores `settings.json` and uses only the options given. With redirected input (scripts, CI) it scans once even without `-NoMenu`.
 
-**Sensitive data is redacted everywhere by default**, on screen and in saved files: user, PC and domain names, serial numbers and service tags (BIOS, motherboard and disks), profile folder names in paths, email, IP and MAC addresses, account SIDs and product keys. Each value becomes a stable placeholder such as `<IP-1>`, so the same address shows the same placeholder across a report, but the real value is never stored.
+**Sensitive data is redacted everywhere by default**, on screen and in saved files: user, PC and domain names, serial numbers and service tags (BIOS, motherboard and disks), profile folder names in paths, shared paths (`\\server\share` becomes `\\<HOST-1>\<SHARE-1>`), email, IP and MAC addresses, account SIDs and product keys. Windows' own account words (System, Administrator, Guest, Users, WORKGROUP and the like) are never hidden, so text such as *System Restore* stays readable even when Auto-Fixer runs as the SYSTEM account. Each value becomes a stable placeholder such as `<IP-1>`, so the same address shows the same placeholder across a report, but the real value is never stored.
 
 Without admin rights the scan still runs, but skips crash dumps, CBS/DISM and the device install log. Reports are saved in this PC's folder (see [Where logs are saved](#where-logs-are-saved)).
 
 ## Repair system files
 
-Main menu **2**. It needs administrator rights; without them every step shows *Skipped*.
+Main menu **3**. It needs administrator rights; without them every step shows *Skipped*.
 
 | Key | Step | Changes the PC? |
 | --- | --- | --- |
+| A | Run all: SFC, CheckHealth, ScanHealth, RestoreHealth, ComponentCleanup, SFC | Yes |
 | K | `DISM /Online /Cleanup-Image /CheckHealth` | No |
 | N | `DISM /Online /Cleanup-Image /ScanHealth` | No |
+| V | DISM version and repair source check | No (Technician: can run R from a checked ISO) |
 | S | `sfc /scannow` | Yes, replaces damaged system files |
 | R | `DISM /Online /Cleanup-Image /RestoreHealth` | Yes, repairs the component store |
 | C | `DISM /Online /Cleanup-Image /StartComponentCleanup` | Yes, removes old component versions (cannot be undone) |
-| V | DISM version and repair source check | No (Technician: can run R from a checked ISO) |
-| A | Run all: SFC, CheckHealth, ScanHealth, RestoreHealth, ComponentCleanup, SFC | Yes |
 
 - **Read-only steps** start on one key.
 - **Steps that change the PC** never start from one stray key. Standard mode says what each one changes and asks Y/N before it. Technician mode shows one plan for the whole run: Enter starts, Esc goes back.
 - **Restore point.** Before the first step that changes the PC, it asks Y/N to create one. If Windows refuses (one per 24 hours, or System Protection is off), it says why, shows how many restore points and shadow copies Windows lists, and asks whether to go on. It never turns System Protection on.
 - **Internet.** With the Online switch off (the default), RestoreHealth runs with `/LimitAccess` and uses only files already on the PC. With it on, the screen first says *Connecting to Windows Update (Microsoft) to download clean copies of damaged system files.* Standard mode then asks Y/N. Windows Update is the only approved destination.
-- **DISM version and repair source (V).** Read-only and offline. Shows the Windows build, the DISM that runs (always `System32\dism.exe`), the repair-source policy, WSUS, and the last error in `dism.log`, then names the cause and the next step. RestoreHealth runs the same check first and, if it fails, says why (0x800F081F source missing, 0x800F0906 download failed, 0x800F0954 blocked by policy, 0x800F0922/0x800F082F restart pending). Most "DISM version mismatch" failures are really a repair source older than the PC; Windows Update always has the files for the PC's exact build. In Technician mode V can also read a mounted Windows ISO (`dism /Get-WimInfo`), pick the matching edition, warn when it is another build or older than the PC's updates, and, after Y/N, run RestoreHealth with `/Source:wim:<path>:<index> /LimitAccess`. Auto-Fixer never downloads or ships Windows files: they are Microsoft's and not ours to share.
+- **DISM version and repair source (V).** Read-only and offline. Shows the Windows build, the DISM that runs (always `System32\dism.exe`), the repair-source policy, WSUS, and the last error in `dism.log`, then names the cause and the next step. RestoreHealth runs the same check first and, if it fails, says why (0x800F081F source missing, 0x800F0906 download failed, 0x800F0954 blocked by policy, 0x800F0922/0x800F082F/0x800F0806 restart pending). Most "DISM version mismatch" failures are really a repair source older than the PC; Windows Update always has the files for the PC's exact build. In Technician mode V can also read a mounted Windows ISO (`dism /Get-WimInfo`), pick the matching edition, warn when it is another build or older than the PC's updates, and, after Y/N, run RestoreHealth with `/Source:wim:<path>:<index> /LimitAccess`. Auto-Fixer never downloads or ships Windows files: they are Microsoft's and not ours to share.
 - **Results.** SFC and DISM can exit with code 0 and still report damage, so the summary reads their words too. *ISSUES* means damage was found but not fixed, and the next step is named (usually R, then S again). SFC repairs offer a restart. If RestoreHealth fails during a run, it stops and asks Y/N before the remaining steps, because Cleanup and SFC often fail right after it; restarting and running R on its own works better.
+- **Restart pending.** Before the first step, Auto-Fixer reads the two flags Windows sets when servicing or Windows Update is waiting for a restart (read-only). If one is set, it says so and asks whether to restart first. SFC's "system repair pending" message and DISM's 0x800F0806 are reported as *waiting for a restart*, with that as the next step, and the restart is offered at the end.
+- **Repair log.** Each step's line is written before it runs, every question and its answer are logged, and the log always ends with *Run end*; a run cut short by Ctrl+C or an error says during which step. A *Next step* that a later step already took care of (R, then S) is left out.
 - **Progress.** A framed panel under the activity list shows one overall bar, the current step and its real percentage, time elapsed and time left. It is redrawn in place and takes the mode colour; redirected output gets the activity lines only. Estimates learn from the last 5 clean runs on this PC.
 - **Stall watchdog.** After 10 minutes with no output and no Windows servicing activity (CBS.log, dism.log, TiWorker, TrustedInstaller, DismHost), it asks *S = stop this step, W = keep waiting*. It never stops a step on its own.
 - **Restart.** If a step needs one, the end screen offers it: Y/N in Standard mode, R in Technician mode. There is a live 60 second countdown: R restarts at once, and C, Esc or any other key cancels it.
@@ -98,24 +102,24 @@ PC-K7Q2M9\
 
 ## Network and domain
 
-Main menu **3**. Everything here is built into Windows. The domain tools and saved passwords talk only to your own network (DNS and the domain controller); only the network tools' ping, trace route, DNS lookup and port test reach a target you pick, and they say where first. Names of servers, domains, PCs and accounts are redacted on screen (unless *Show sensitive data* is on) and always in the log, `AF-<pc id>-<time>-network.log`, `-nettools.log` or `-domain.log` in this PC's folder.
+Main menu **4**. Everything here is built into Windows. The domain tools and saved passwords talk only to your own network (DNS and the domain controller); only the network tools' ping, trace route, DNS lookup and port test reach a target you pick, and they say where first. Names of servers, domains, PCs and accounts are redacted on screen (unless *Show sensitive data* is on) and always in the log, `AF-<pc id>-<time>-network.log`, `-nettools.log` or `-domain.log` in this PC's folder.
 
 | Key | Item | Mode | Changes the PC? |
 |---|---|---|---|
 | W | Network tools | Both | Only flush DNS and release/renew, after Y; Technician adds adapter restart and the Winsock reset |
 | C | Clear saved drive passwords | Both | Yes, after Y |
 | D | Domain check | Technician | No |
-| J | Join a domain | Technician | Yes, after Y, needs a restart |
+| S | Sign-in source | Technician | No |
 | T | Repair domain trust | Technician | Yes, after Y |
-| L | Leave the domain | Technician | Yes, after Y, needs a restart |
+| J | Join a domain | Technician | Yes, after Y, needs a restart |
 | U | User: local admin | Technician | Yes, after Y |
+| L | Leave the domain | Technician | Yes, after Y, needs a restart |
 | A | Leave Azure AD | Technician | Yes, after Y |
 | P | Move a user profile | Technician | Yes, after backups and Y |
-| S | Sign-in source | Technician | No |
 
 Standard mode shows the network tools and the saved drive passwords; every domain tool is Technician only, because a wrong domain change can lock users out of a PC.
 
-- **Network tools** (W) is its own menu: **S** status (adapter, IP, gateway, DNS, DHCP), **P** ping (`ping -n 4`), **T** trace route (`tracert -d`, Esc stops it), **N** netstat (listening programs and open connections with their program names), **L** DNS lookup (`Resolve-DnsName`), **O** port test (one TCP port, 2 seconds), **F** flush DNS (`ipconfig /flushdns`, Y/N) and **R** release/renew IP (`ipconfig /release` and `/renew`, admin, Y/N, warns in a Remote Desktop session). Technician mode adds **A** restart an adapter (`Restart-NetAdapter`, Y/N) and **W** reset Winsock and TCP/IP (`netsh winsock reset`, `netsh int ip reset`, red warning, shows any static IP to write down first, needs a restart). Ping, trace route, lookup and port test go to your router, your DNS server or a name you type, and the screen says where before anything is sent. A typing mistake asks again, up to 3 tries. Each tool ends with "Run it again?".
+- **Network tools** (W) is its own menu: **S** status (adapter, IP, gateway, DNS, DHCP), **P** ping (`ping -n 4`), **L** DNS lookup (`Resolve-DnsName`), **T** trace route (`tracert -d`, Esc stops it), **O** port test (one TCP port, 2 seconds), **N** netstat (listening programs and open connections with their program names), then the fixes, lightest first: **F** flush DNS (`ipconfig /flushdns`, Y/N) and **R** release/renew IP (`ipconfig /release` and `/renew`, admin, Y/N, warns in a Remote Desktop session). Technician mode adds **A** restart an adapter (`Restart-NetAdapter`, Y/N) and **W** reset Winsock and TCP/IP (`netsh winsock reset`, `netsh int ip reset`, red warning, shows any static IP to write down first, needs a restart). Ping, trace route, lookup and port test go to your router, your DNS server or a name you type, and the screen says where before anything is sent. A typing mistake asks again, up to 3 tries. Each tool ends with "Run it again?".
 
 - **Clear saved drive passwords** lists the network-server passwords in Credential Manager (`cmdkey /list`) for the Windows account running Auto-Fixer, with the drive letters that use them. Pick one by its number, or **A** for all. After a Y it removes them (`cmdkey /delete`) and drops connections that have no drive letter and no open files. Mapped drives and busy connections stay; Windows uses the old login there until you sign out or restart. On a domain PC it also offers `klist purge`. Web, Microsoft account, Office and Remote Desktop passwords are never listed. Windows cannot undo a removed password, and the warning says so.
 - **Domain check** is read-only: domain or workgroup, whether the edition can join (Home cannot), DNS records for the domain controllers, `nltest /dsgetdc`, the Kerberos, LDAP and SMB ports, the clock (sign-in fails past 5 minutes), and on a domain PC the trust (`Test-ComputerSecureChannel`, needs administrator rights).
@@ -137,7 +141,7 @@ Main menu **5**, both modes, classic Outlook only (New Outlook has no OST or PST
 
 ## Printers
 
-Main menu **6**, both modes. No internet. A read-only printer check runs first and changes nothing: the Print Spooler (running, start type, whether Windows restarts it after a crash), spooler crashes and PrintService errors in the last 7 days, each printer (status, *Use printer offline*, default, port kind, jobs waiting and the oldest job's age), leftover files in the spool folder, *Let Windows manage my default printer*, print processors from other makers (a common cause of spooler crashes; listed only), and printers installed more than once (the same driver and connection kind, and the same address, or the same name apart from *(Copy n)*). Network copies with the same name apart from *(Copy n)* but different addresses (often a printer that got a new address) are shown as *possibly installed twice*, with advice to print a test page on each and remove the one that fails; P never removes those itself. It ends with what it suggests. Job document names and job owners are never read; port addresses are never shown or kept (copies are matched by a fingerprint). Printer names are redacted in the log, which also lists each printer's driver, `AF-<pc id>-<time>-printer.log` in this PC's folder.
+Main menu **7**, both modes. No internet. A read-only printer check runs first and changes nothing: the Print Spooler (running, start type, whether Windows restarts it after a crash), spooler crashes and PrintService errors in the last 7 days, each printer (status, *Use printer offline*, default, port kind, jobs waiting and the oldest job's age), leftover files in the spool folder, *Let Windows manage my default printer*, print processors from other makers (a common cause of spooler crashes; listed only), and printers installed more than once (the same driver and connection kind, and the same address, or the same name apart from *(Copy n)*). Network copies with the same name apart from *(Copy n)* but different addresses (often a printer that got a new address) are shown as *possibly installed twice*, with advice to print a test page on each and remove the one that fails; P never removes those itself. It ends with what it suggests. Job document names and job owners are never read; port addresses are never shown or kept (copies are matched by a fingerprint). Printer names are redacted in the log, which also lists each printer's driver, `AF-<pc id>-<time>-printer.log` in this PC's folder.
 
 Every fix says what it will do and asks Y/N, then reports the exit code with its meaning and runs the check again.
 
@@ -165,7 +169,7 @@ A spooler that will not stop within 30 seconds is reported and left alone (never
 
 ## Clean up
 
-Main menu **4**, both modes. The top of the menu shows the Windows drive's free space (for example *Windows drive C: 95.3 GB free of 476 GB (80% used).*), read again each time the menu opens. Disk Cleanup and Optimize drives show what they will do and ask Y/N before anything is removed or changed, and need administrator rights (`AutoFix.bat` asks once). The log is `AF-<pc id>-<time>-cleanup.log` in this PC's folder.
+Main menu **6**, both modes. The top of the menu shows the Windows drive's free space (for example *Windows drive C: 95.3 GB free of 476 GB (80% used).*), read again each time the menu opens. Disk Cleanup and Optimize drives show what they will do and ask Y/N before anything is removed or changed, and need administrator rights (`AutoFix.bat` asks once). The log is `AF-<pc id>-<time>-cleanup.log` in this PC's folder.
 
 **Disk space** (key **S**, read-only) lists every fixed drive with a letter: type (SSD or hard drive), size, used and free with percentages and a bar, a total, and the exact byte counts to compare with a drive's Properties in Explorer. Sizes round down the way Explorer does (464.7 GB shows as 464 GB), everywhere in Auto-Fixer. A drive under 10% free, or the Windows drive under 15 GB free, gets a highlighted warning. Volume names are left out (they can name people). The same lines go to `AF-<pc id>-<time>-diskspace.log`.
 
@@ -245,7 +249,7 @@ Install-Module PSScriptAnalyzer -Scope CurrentUser
 
 ## One-off scripts
 
-Every one-off script starts from `Templates\HerdOneOff.ps1`, even a quick one. Copy it, rename it, and replace the example steps at the bottom. You get the Auto-Fixer look (cyan frame, or orange with `-Technician`), the progress bar, highlighted warnings and failures, and one result line per step. Read-only steps run first, and a step that changes the PC says what it will do and asks Y/N first. `-WhatIf` runs only the read-only steps and changes nothing, and `-Plain` turns colour off. With no keyboard (an RMM tool, SYSTEM or a scheduled task), or with `-Background`, it never asks, and change steps run only with `-Go YES`. It ends with one RESULT block, and computer, user and domain names are masked there and in the log. Fill in the HOW TO USE notes at the top of each copy, so another tech can run it cold. The log stays on the PC in `%ProgramData%\AutoFixer\OneOff`. Keep the copy pure ASCII and lint-clean.
+Every one-off script starts from `Templates\HerdOneOff.ps1`, even a quick one. Copy it, rename it, and replace the example steps at the bottom. You get the Auto-Fixer look (cyan frame, or orange with `-Technician`), the progress bar, highlighted warnings and failures, and one result line per step. Read-only steps run first, and a step that changes the PC says what it will do and asks Y/N first. `-WhatIf` runs only the read-only steps and changes nothing, and `-Plain` turns colour off. With no keyboard (an RMM tool, SYSTEM or a scheduled task), or with `-Background`, it never asks, and change steps run only with `-Go YES`. It ends with one copy-back block between the Herd markers (`COPY FROM HERE TO CLAUDE` ... `END OF COPY`), then a NEXT STEP box outside it; computer, user and domain names are masked in the block and in the log. Fill in the HOW TO USE notes at the top of each copy, so another tech can run it cold. The log stays on the PC in `%ProgramData%\AutoFixer\OneOff`. Keep the copy pure ASCII and lint-clean.
 
 ### Retry Store app updates
 
@@ -262,7 +266,7 @@ Main menu **(A)bout and credits** (press A) shows who wrote Auto-Fixer, its lice
 
 **Made with AI.** Most of the code and text here was written by Claude, an AI model by Anthropic, working for raven575 as part of the Herd of Helpers. raven575 reviews and approves every change. © 2026 raven575, Herd of Helpers (Claude).
 
-Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer. Contact: admin@herdofhelpers.com.
+Herd of Helpers is raven575's small app studio: vCGE comes first (Google Play, $0.99), then Auto-Fixer.
 
 ## Feedback
 

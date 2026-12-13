@@ -14,8 +14,10 @@
         nothing;
       - Background Mode for RMM or SYSTEM runs (no keyboard, or -Background):
         it never asks, and a change step runs only with -Go YES;
-      - 'Step N of M' progress words, and one RESULT block at the end;
-      - computer, user and domain names masked in the RESULT and the log;
+      - 'Step N of M' progress words, and at the end one copy-back block between
+        the Herd markers (COPY FROM HERE TO CLAUDE ... END OF COPY, HQ-0466),
+        then a NEXT STEP box outside it;
+      - computer, user and domain names masked in the copy-back block and the log;
       - a plain-text log on this PC only, in %ProgramData%\AutoFixer\OneOff.
     Several of these came from TEAM 9to5's one-off recipe (FIXW-0023, 2026-11-09).
     One file, nothing to install, Windows PowerShell 5.1 or PowerShell 7. The file
@@ -94,7 +96,7 @@ function Get-HerdStatusLine {
 }
 
 function Protect-HerdText {
-    # Masks this PC's computer, user and domain names, so a log or RESULT can be shared.
+    # Masks this PC's computer, user and domain names, so a log or copy-back block can be shared.
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowEmptyString()] [string] $Text)
@@ -293,8 +295,40 @@ function Save-HerdLog {
     }
 }
 
+function Get-HerdCopyMarkers {
+    # The one Herd copy-back pair (HQ-0466). Built from code points so this file stays ASCII.
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param()
+
+    $monkey = [char]::ConvertFromUtf32(0x1F412)
+    $rule = ([string][char]0x2501) * 5
+    return , @(
+        ('{0} {1} COPY FROM HERE TO CLAUDE {1}' -f $monkey, $rule)
+        ('{0} {1} END OF COPY {1}' -f $monkey, $rule)
+    )
+}
+
+function Get-HerdNextStepLines {
+    # The NEXT STEP box, shown outside the copy-back block.
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param([int] $Failed = 0)
+
+    if ($Failed -gt 0) {
+        return , @(
+            'Copy everything between the two monkey lines above'
+            'and paste it to Claude. Then wait for the next step.'
+        )
+    }
+    return , @(
+        'All steps finished. Copy the lines between the two'
+        'monkey lines above and paste them to Claude.'
+    )
+}
+
 function Get-HerdResultLines {
-    # The RESULT block: counts, then one line per step that did not finish. Masked.
+    # The result lines for the copy-back block: counts, then one line per step that did not finish. Masked.
     [CmdletBinding()]
     [OutputType([string[]])]
     param([AllowEmptyCollection()] [object[]] $Results = @(), [AllowEmptyString()] [string] $LogPath)
@@ -341,7 +375,12 @@ $results = Invoke-HerdSteps -Steps $Steps
 $failed = @($results | Where-Object Status -eq 'Failed')
 $logPath = Save-HerdLog -Name $script:HerdTitle
 Write-Host ''
-Write-HerdHeader -Title 'Result' -Technician:$Technician -Lines (Get-HerdResultLines -Results $results -LogPath $logPath)
+$markers = Get-HerdCopyMarkers
+Write-Host $markers[0]
+foreach ($line in (Get-HerdResultLines -Results $results -LogPath $logPath)) { Write-Host $line }
+Write-Host $markers[1]
 if ($failed.Count -gt 0) { Write-HerdFailure ('{0} of {1} step(s) failed. See the lines above.' -f $failed.Count, $results.Count) }
 else { Write-HerdLine (' ALL {0} STEP(S) FINISHED ' -f $results.Count) 'Black' 'Green' }
+Write-Host ''
+Write-HerdHeader -Title 'Next step' -Technician:$Technician -Lines (Get-HerdNextStepLines -Failed $failed.Count)
 exit ([int]($failed.Count -gt 0))

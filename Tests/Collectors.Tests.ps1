@@ -48,6 +48,32 @@ Describe 'ConvertFrom-AfCbsLog' {
     }
 }
 
+Describe 'ConvertFrom-AfCbsLog, a clean DISM health check' {
+    It 'finds nothing in the routine lines a clean ScanHealth writes, but keeps the same session with a real error' {
+        InModuleScope AutoFixer {
+            $clean = @(
+                '2026-12-04 14:15:47, Info                  CBS    Exec: Session processing started.  Client: Manual, Session(DISM Package Manager Provider Store Corruption Detect/Repair): 31294499_3721646558',
+                '2026-12-04 14:15:47, Info                  CBS    Client specifies manual store corruption detect or repair.',
+                '2026-12-04 14:17:36, Info                  CBS    Exec: Processing complete, session(Corruption Detecting): 31294499_3721646558 [HRESULT = 0x00000000 - S_OK]')
+            @(ConvertFrom-AfCbsLog -Lines $clean -Source CBS -Since ([datetime]'2026-12-04')).Count | Should -Be 0
+            $bad = '2026-12-04 14:17:36, Info                  CBS    Exec: Processing complete, session(Corruption Detecting): 31294499_3721646558 [HRESULT = 0x800f081f - CBS_E_SOURCE_MISSING]'
+            @(ConvertFrom-AfCbsLog -Lines @($bad) -Source CBS -Since ([datetime]'2026-12-04')).Count | Should -Be 1
+        }
+    }
+}
+
+Describe 'ConvertFrom-AfCbsLog, store that cannot be repaired' {
+    It 'keeps 0x800f0915 and "cannot be repaired" lines, so the scan still reports the damage' {
+        InModuleScope AutoFixer {
+            $lines = @(
+                '2026-11-12 15:34:00, Error                 DISM   DISM Package Manager: PID=1 Failed. - CPackageManagerCLIHandler::Private_ProcessCommand(hr:0x800f0915)',
+                '2026-11-12 15:34:05, Info                  DISM   The component store cannot be repaired.')
+            $ev = @(ConvertFrom-AfCbsLog -Lines $lines -Source DISM -Since ([datetime]'2026-11-12'))
+            $ev.Count | Should -Be 2
+        }
+    }
+}
+
 Describe 'ConvertFrom-AfSetupApiLog' {
     It 'reports failed device installs with their section name' {
         InModuleScope AutoFixer -Parameters @{ Data = $script:Data } {

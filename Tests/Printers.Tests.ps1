@@ -171,7 +171,7 @@ Describe 'Printer helpers' {
     }
 
     It 'links the scan finding FIX-SPOOLER to Printers in the report' {
-        InModuleScope AutoFixer { Get-AfFixText -Fixes @('FIX-SPOOLER') } | Should -Be 'FIX-SPOOLER (main menu 6, Printers: R)'
+        InModuleScope AutoFixer { Get-AfFixText -Fixes @('FIX-SPOOLER') } | Should -Be 'FIX-SPOOLER (main menu 7, Printers: R)'
     }
 }
 
@@ -448,6 +448,25 @@ Describe 'Invoke-AfPrinterFix' {
         $ops.Calls.Count | Should -Be 0
     }
 
+    It 'hides a typed shared printer, server and share, in the log and on screen' {
+        $ops = New-FakeOps
+        $logPath = Join-Path $TestDrive 'printer-typed.log'
+        $p = @{ O = $ops; R = (New-KeyReader 'y'); S = (New-TestSettings 'Standard'); C = (New-Check); L = $logPath }
+        $out = InModuleScope AutoFixer -Parameters $p {
+            param($O, $R, $S, $C, $L)
+            $log = [pscustomobject]@{ Path = $L; Redactor = (New-AfRedactor -Names @('TESTPC-01') -Serials @()) }
+            $screen = New-AfRedactor -Names @('TESTPC-01') -Serials @()
+            Invoke-AfPrinterFix -Key 'N' -Check $C -Settings $S -ReadKey $R -Ops $O -Log $log -ScreenRedactor $screen `
+                -ReadText { param($Prompt) $null = $Prompt; '\\printsrv\Front Desk' } 6>&1
+        }
+        $screenText = (@($out) | Where-Object { -not $_.PSObject.Properties['Tag'] } | ForEach-Object { [string]$_ }) -join "`n"
+        $screenText | Should -Match 'Connects'
+        $screenText | Should -Not -Match 'printsrv|Front Desk'
+        Get-Content -Raw -LiteralPath $logPath | Should -Match 'Add printer'
+        Get-Content -Raw -LiteralPath $logPath | Should -Not -Match 'printsrv|Front Desk'
+        $ops.Calls | Should -Be @('connect \\printsrv\Front Desk')
+    }
+
     It 'Connect by name takes only a \\server\printer path' {
         $ops = New-FakeOps
         (Invoke-Fix -Key 'N' -Ops $ops -Keys 'y' -Text '\\printsrv\Front Desk').Tag | Should -Be 'OK'
@@ -618,11 +637,11 @@ Describe 'Printers menu' {
         $out | Should -Match 'Press any key to return to Add or remove printers\.'
     }
 
-    It 'opens from the main menu with I and with 6' {
+    It 'opens from the main menu with I and with 7' {
         $seen = [System.Collections.ArrayList]::new()
         $printers = { param($Settings) [void]$seen.Add($Settings.Mode) }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } `
-            -PrinterAction $printers -ReadKey (New-KeyReader 'Enter', 'i', '6', 'q', 'y') 6>$null
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath (Join-Path $TestDrive 'settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } `
+            -PrinterAction $printers -ReadKey (New-KeyReader 'Enter', 'i', '7', 'q', 'y') 6>$null
         $seen | Should -Be @('Standard', 'Standard')
     }
 }

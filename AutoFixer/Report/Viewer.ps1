@@ -145,8 +145,8 @@ function Get-AfReportSummaryLines {
     $admin = 'No'
     if ($Model.machine.isAdmin) { $admin = 'Yes' }
     'Scanned {0}, administrator: {1}' -f (Format-AfReportTime $Model.startedAt), $admin
-    if ($Model.redacted) { 'Sensitive data: redacted' }
-    else { 'NOT redacted - handle with care' }
+    if ($Model.redacted) { 'Sensitive data: hidden' }
+    else { 'Sensitive data: SHOWN - handle with care' }
 }
 
 # The widest list line that fits a full-width menu box (columns 10-79); Signatures.Tests holds every title to it.
@@ -300,7 +300,7 @@ function Get-AfEvidenceLines {
 }
 
 function Get-AfFixText {
-    # 'FIX-SFC (main menu 2, Repair system files: S)', the same words as report.html.
+    # 'FIX-SFC (main menu 3, Repair system files: S)', the same words as report.html.
     [CmdletBinding()]
     [OutputType([string])]
     param([AllowEmptyCollection()] [object[]] $Fixes)
@@ -546,7 +546,7 @@ function Invoke-AfResultsViewer {
 }
 
 function Invoke-AfReportMenu {
-    # Main menu item 4: view the newest scan here, open it in a browser, or pick an earlier one.
+    # Main menu item 2: view the newest scan here, open it in a browser, or pick an earlier one.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)] [string] $OutputRoot,

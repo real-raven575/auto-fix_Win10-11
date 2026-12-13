@@ -370,6 +370,36 @@ function Add-AfBox {
     if ($Title) { Set-AfText -Screen $Screen -Row $Top -Col ($Left + 2) -Text (' {0} ' -f $Title.ToUpperInvariant()) -Fg $Accent }
 }
 
+# Info lines as the menu box shows them: lines that already fit keep their own spacing;
+# longer ones are wrapped to the box width.
+function Get-AfMenuInfoLines {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string[]] $Info = @(),
+        # The box's right column: 51 with the "What this does" panel, 79 without.
+        [int] $Right = 79
+    )
+    $width = $Right - 2 - 3
+    foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } }
+}
+
+# Rows a menu needs inside its box: info lines, a blank line after them, one per item and
+# one per divider. The box has 14 rows (7 to 20); anything past that is cut off.
+function Get-AfMenuRowCount {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param(
+        [object[]] $Items = @(),
+        [string[]] $Info = @(),
+        [int] $Right = 79
+    )
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $Right)
+    $rows = $infoLines.Count + $Items.Count + @($Items | Where-Object { $_.Divider }).Count
+    if ($infoLines.Count) { $rows++ }
+    return $rows
+}
+
 function Add-AfDivider {
     [CmdletBinding()]
     param([Parameter(Mandatory)] [hashtable] $Screen, [int] $Row, [int] $Left, [int] $Right, [string] $Frame = 'DarkCyan')
@@ -382,7 +412,7 @@ function Add-AfBannerArea {
     <#
     .SYNOPSIS
         Rows 1-4: the banner with the mode badge, then the strip with administrator
-        rights, the Online switch and redaction. Branded adds the icon on the left.
+        rights, the Online switch and the two sensitive-data switches. Branded adds the icon on the left.
     #>
     [CmdletBinding()]
     param(
@@ -391,7 +421,8 @@ function Add-AfBannerArea {
         [string] $Style = 'Branded',
         [bool] $IsAdmin,
         [bool] $Online,
-        [bool] $Redacted = $true
+        [bool] $Redacted = $true,
+        [bool] $ReportsRedacted = $true
     )
 
     $g = $script:AfGlyph
@@ -422,18 +453,16 @@ function Add-AfBannerArea {
     $col += 3 + $rights.Length
     Set-AfText -Screen $Screen -Row 4 -Col $col -Text $g.RightHalf -Fg $rightsColor
     $col += 1
-    $parts = @(
-        @{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Warn = $Online }
-        @{ Name = 'Redaction: '; Value = @('OFF', 'ON')[[int]$Redacted]; Warn = -not $Redacted }
-    )
+    $parts = @(@{ Name = 'Online: '; Value = @('OFF', 'ON')[[int]$Online]; Color = @('White', 'Yellow')[[int]$Online] })
+    foreach ($switch in (Get-AfSensitiveSwitch -ShowSensitive (-not $Redacted) -SaveSensitive (-not $ReportsRedacted))) {
+        $parts += @{ Name = ('{0}: ' -f $switch.Short); Value = $switch.Value; Color = $switch.Color }
+    }
     foreach ($part in $parts) {
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text (' {0} ' -f $g.V) -Fg 'DarkGray'
         $col += 3
         Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Name -Fg 'Gray'
         $col += $part.Name.Length
-        $color = 'White'
-        if ($part.Warn) { $color = 'Yellow' }
-        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $color
+        Set-AfText -Screen $Screen -Row 4 -Col $col -Text $part.Value -Fg $part.Color
         $col += $part.Value.Length
     }
 }
@@ -549,13 +578,14 @@ function Get-AfUiState {
     [CmdletBinding()]
     param()
 
-    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true }
+    $state = @{ IsAdmin = $false; Online = $false; Redacted = $true; ReportsRedacted = $true }
     $ui = $script:AfUi
     if ($ui) {
         $state.IsAdmin = [bool]$ui.IsAdmin
         if ($ui.Settings) {
             $state.Online = [bool]$ui.Settings.Online
             $state.Redacted = -not [bool]$ui.Settings.ShowSensitive
+            $state.ReportsRedacted = -not [bool]$ui.Settings.SaveSensitive
         }
     }
     return $state
@@ -569,7 +599,7 @@ function Show-AfWorkTop {
 
     $state = Get-AfUiState
     $screen = New-AfScreen
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
     Write-AfScreen -Screen $screen -Display $Display -WorkTop
 }
 
@@ -669,16 +699,12 @@ function New-AfMenuScreen {
     $state = Get-AfUiState
     $screen = New-AfScreen
     if ($Display.Tile) { Add-AfTile -Screen $screen }
-    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted
+    Add-AfBannerArea -Screen $screen -Mode $Mode -Style $Display.Style -IsAdmin $state.IsAdmin -Online $state.Online -Redacted $state.Redacted -ReportsRedacted $state.ReportsRedacted
 
     $right = $BoxRight
     if ($ItemInfo) { $right = 51 }
-    $width = $right - 2 - 3
-    # Lines that already fit keep their own spacing; longer ones are wrapped.
-    $infoLines = @(foreach ($line in $Info) { if ($line.Length -gt $width) { Split-AfText -Text $line -Width $width } else { $line } })
-    $dividers = @($Items | Where-Object { $_.Divider }).Count
-    $rows = $infoLines.Count + $Items.Count + $dividers
-    if ($infoLines.Count) { $rows++ }
+    $infoLines = @(Get-AfMenuInfoLines -Info $Info -Right $right)
+    $rows = Get-AfMenuRowCount -Items $Items -Info $Info -Right $right
     $bottom = [math]::Min(21, [math]::Max(17, 6 + $rows + 1))
     Add-AfBox -Screen $screen -Top 6 -Left 2 -Bottom $bottom -Right $right -Title $Title -Frame $theme.Frame -Accent $theme.Accent
 
@@ -707,6 +733,13 @@ function New-AfMenuScreen {
         else {
             Set-AfText -Screen $screen -Row $row -Col $col -Text $label -Fg $color
             $length = $label.Length
+        }
+        if ($null -ne $Items[$i].Switch) {
+            # An on/off switch: OFF in green (safe), ON in red.
+            $value = @('OFF', 'ON')[[int][bool]$Items[$i].Switch]
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length) -Text ': ' -Fg $color
+            Set-AfText -Screen $screen -Row $row -Col ($col + $length + 2) -Text $value -Fg (@('Green', 'Red')[[int][bool]$Items[$i].Switch])
+            $length += 2 + $value.Length
         }
         if ($Items[$i].Tags) { Set-AfText -Screen $screen -Row $row -Col ($col + $length + 3) -Text $Items[$i].Tags -Fg 'DarkGray' }
         $row++
