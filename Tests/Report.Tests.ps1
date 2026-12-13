@@ -131,10 +131,10 @@ Describe 'Report look (Branded or Plain)' {
         }
     }
 
-    It 'shows the stability gauge and one block per severity, and still warns loudest when NOT redacted' {
+    It 'shows the stability gauge and one block per severity, and still warns loudest when sensitive data is shown' {
         $html = Get-Content (Export-AutoFixerReport -Result $script:Result -OutputRoot (Join-Path $TestDrive 'gauge') -IncludeSensitive).Html -Raw
         $html | Should -Match 'aria-label="Stability 6.5 out of 10"><div class="gauge-fill warn" style="width:65%"'
         foreach ($sev in 'Critical', 'High', 'Medium', 'Low', 'Info') { $html | Should -Match ('<div class="sev {0}' -f $sev) }
-        $html | Should -Match '<div class="alert">NOT redacted'
+        $html | Should -Match '<div class="alert">Sensitive data SHOWN'
     }
 }
