@@ -321,13 +321,21 @@ Describe 'The real window' -Skip:(-not $script:CanLoadWindow) {
 
                 $state.Note = 'Opened the logs folder. Older runs are one folder up, in Runs.'
                 Update-AfGuiChrome -Ui $ui -State $state
-                $ui.StatusHost.Children.Count | Should -Be 6
+                $ui.StatusHost.Children.Count | Should -Be 7
                 $about = [pscustomobject]@{ id = 'about'; label = '&About and credits'; icon = 'E946'; group = 'app'; tags = @(); action = 'about'; description = '' }
                 Invoke-AfGuiItem -Ui $ui -State $state -Item $about
                 $state.Page | Should -Be 'PageAbout'
                 # The note belonged to the earlier click, so the next page clears it.
                 $state.Note | Should -BeNullOrEmpty
-                $ui.StatusHost.Children.Count | Should -Be 5
+                $ui.StatusHost.Children.Count | Should -Be 6
+                # The bottom bar follows both privacy switches.
+                $state.Settings.SaveSensitive = $true
+                Update-AfGuiChrome -Ui $ui -State $state
+                $names = @($ui.StatusHost.Children | ForEach-Object { [System.Windows.Automation.AutomationProperties]::GetName($_) })
+                $names | Should -Contain 'Show sensitive data on screen: OFF'
+                $names | Should -Contain 'Save sensitive data in reports: ON'
+                $state.Settings.SaveSensitive = $false
+                Update-AfGuiChrome -Ui $ui -State $state
 
                 # Technician with Yes to the Online offer saves both; Online is off otherwise.
                 (Read-AfSettings -Path $path).Online | Should -BeFalse
@@ -508,17 +516,81 @@ Describe 'AutoFix-GUI.bat launcher' {
     It 'starts the built-in Windows PowerShell by full path, single-threaded, with -Gui' {
         $text = Get-Content -Raw -LiteralPath $script:Path
         $text | Should -Match ([regex]::Escape('%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe'))
-        $text | Should -Match ([regex]::Escape('-STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Start-AutoFixer.ps1" -Gui'))
+        $text | Should -Match ([regex]::Escape('start "Auto-Fixer" /min "%PS%" -NoProfile -STA -ExecutionPolicy Bypass -File "%AF_SCRIPT%" -Gui'))
     }
 
-    It 'asks for administrator rights only once' {
+    # Security products flag a script that starts itself again as administrator and then
+    # hides its console (a customer PC's security product did, 2026-11-13).
+    It 'never hides a window' {
+        $text = Get-Content -Raw -LiteralPath $script:Path
+        $text | Should -Not -Match '(?i)-WindowStyle\s+Hidden'
+    }
+
+    It 'asks for administrator rights once and starts the window directly, not a second copy of itself' {
         $text = Get-Content -Raw -LiteralPath $script:Path
         ([regex]::Matches($text, '-Verb RunAs')).Count | Should -Be 1
+        $text | Should -Not -Match '--elevated'
+        $text | Should -Not -Match '%~f0'
+        $text | Should -Match ([regex]::Escape('Start-Process -FilePath $env:AF_PS'))
+    }
+
+    It 'stops in a SYSTEM or background session instead of opening a window nobody can see' {
+        $text = Get-Content -Raw -LiteralPath $script:Path
+        $text | Should -Match 'S-1-5-18'
+        $text | Should -Match 'goto background'
+        $text.IndexOf('goto background') | Should -BeLessThan $text.IndexOf('-Verb RunAs')
+        $text | Should -Match 'exit /b 2'
     }
 
     It 'only checks the window files in CI, since CI cannot show a window' {
         $text = Get-Content -Raw -LiteralPath $script:Path
         $text | Should -Match 'if defined AUTOFIX_CI \('
         $text | Should -Match '-Gui -GuiCheckOnly'
+    }
+}
+
+Describe 'Background session guard' {
+    It 'allows a normal signed-in session' {
+        Test-AfGuiSession -SessionId 1 -Interactive $true -UserSid 'S-1-5-21-1-2-3-1001' | Should -BeNullOrEmpty
+    }
+
+    It 'refuses session 0' {
+        Test-AfGuiSession -SessionId 0 -Interactive $true -UserSid 'S-1-5-21-1-2-3-1001' | Should -Match 'background or SYSTEM session'
+    }
+
+    It 'refuses a session without a desktop' {
+        Test-AfGuiSession -SessionId 2 -Interactive $false -UserSid 'S-1-5-21-1-2-3-1001' | Should -Match 'visible session'
+    }
+
+    It 'refuses SYSTEM in any session' {
+        Test-AfGuiSession -SessionId 3 -Interactive $true -UserSid 'S-1-5-18' | Should -Not -BeNullOrEmpty
+    }
+
+    It 'is checked before the window opens' {
+        $text = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\Start-AutoFixer.ps1')
+        $text.IndexOf('Test-AfGuiSession') | Should -BeGreaterThan 0
+        $text.IndexOf('Test-AfGuiSession') | Should -BeLessThan $text.IndexOf('Start-AfGui -SettingsPath')
+    }
+}
+
+Describe 'Restore-AfGuiWindow' {
+    It 'brings a window that Windows opened minimized back to normal and to the front' {
+        InModuleScope AutoFixer {
+            $w = [pscustomobject]@{ WindowState = 'Minimized'; Activated = 0 }
+            $w | Add-Member -MemberType ScriptMethod -Name Activate -Value { $this.Activated++; $true }
+            Restore-AfGuiWindow -Window $w
+            $w.WindowState | Should -Be 'Normal'
+            $w.Activated | Should -Be 1
+        }
+    }
+
+    It 'leaves a maximised window maximised, and still brings it to the front' {
+        InModuleScope AutoFixer {
+            $w = [pscustomobject]@{ WindowState = 'Maximized'; Activated = 0 }
+            $w | Add-Member -MemberType ScriptMethod -Name Activate -Value { $this.Activated++; $true }
+            Restore-AfGuiWindow -Window $w
+            $w.WindowState | Should -Be 'Maximized'
+            $w.Activated | Should -Be 1
+        }
     }
 }

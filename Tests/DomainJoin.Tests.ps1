@@ -514,7 +514,7 @@ Describe 'Invoke-AfNetworkMenu' {
     It 'opens from the main menu with N and with 4' {
         $opened = [System.Collections.ArrayList]::new()
         $network = { param($S) $null = $S; $null = $opened.Add('network') }.GetNewClosure()
-        Invoke-AfMainMenu -SettingsPath (Join-Path $TestDrive 'settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -NetworkAction $network `
+        Invoke-AfMainMenu -OpenFolderAction { } -OpenAction { } -SettingsPath (Join-Path $TestDrive 'settings.json') -OutputRoot (Join-Path $TestDrive 'Runs') -ScanAction { } -NetworkAction $network `
             -ReadKey (New-KeyReader 'Enter', 'n', '4', 'q', 'y') 6>$null
         $opened.Count | Should -Be 2
     }
